@@ -21,9 +21,17 @@ const MIME = {
   ".ico": "image/x-icon",
 };
 
+const SECURITY_HEADERS = {
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+};
+
 function sendFile(res, filePath) {
   const ext = path.extname(filePath).toLowerCase();
   res.writeHead(200, {
+    ...SECURITY_HEADERS,
     "Content-Type": MIME[ext] || "application/octet-stream",
     "Cache-Control": ext === ".html" ? "no-cache" : "public, max-age=86400",
   });
@@ -31,15 +39,23 @@ function sendFile(res, filePath) {
 }
 
 const server = http.createServer((req, res) => {
+  // Enforce HTTPS redirect behind Cloud Run TLS proxy
+  const proto = req.headers["x-forwarded-proto"];
+  const host = req.headers.host;
+  if (proto === "http" && host && !host.startsWith("localhost") && !host.startsWith("127.0.0.1")) {
+    res.writeHead(301, { Location: `https://${host}${req.url || "/"}`, ...SECURITY_HEADERS });
+    res.end();
+    return;
+  }
+
   const urlPath = decodeURIComponent((req.url || "/").split("?")[0]);
 
   if (urlPath === "/healthz") {
-    res.writeHead(200, { "Content-Type": "application/json" });
+    res.writeHead(200, { "Content-Type": "application/json", ...SECURITY_HEADERS });
     res.end(JSON.stringify({ status: "ok" }));
     return;
   }
 
-  // Serve studio product photos from /uploads/
   if (urlPath.startsWith("/uploads/")) {
     const rel = urlPath.slice("/uploads/".length);
     const full = path.resolve(UPLOADS_DIR, rel);
@@ -47,26 +63,24 @@ const server = http.createServer((req, res) => {
       sendFile(res, full);
       return;
     }
-    res.writeHead(404);
+    res.writeHead(404, SECURITY_HEADERS);
     res.end("Not found");
     return;
   }
 
-  // Serve built frontend static assets
   const candidate = path.resolve(DIST_DIR, urlPath.replace(/^\/+/, ""));
   if (candidate.startsWith(DIST_DIR) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
     sendFile(res, candidate);
     return;
   }
 
-  // SPA fallback to index.html
   const indexHtml = path.join(DIST_DIR, "index.html");
   if (fs.existsSync(indexHtml)) {
     sendFile(res, indexHtml);
     return;
   }
 
-  res.writeHead(500);
+  res.writeHead(500, SECURITY_HEADERS);
   res.end("Frontend build missing");
 });
 

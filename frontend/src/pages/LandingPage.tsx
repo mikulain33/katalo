@@ -13,13 +13,14 @@ export function LandingPage() {
           </Link>
           <nav className="lp-nav-links">
             <a href="#cas-usage">Cas d'usage</a>
-            <a href="#possibilites">Possibilités</a>
-            <a href="#livraison">Commande & Livraison</a>
-            <a href="#essai">Essai gratuit</a>
+            <a href="#imports-stock">Imports & Stock</a>
+            <a href="#possibilites">Displays</a>
+            <a href="#livraison">Livraison</a>
+            <a href="#essai">Sortie v1</a>
           </nav>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <Link to="/dashboard" className="btn btn-sm">Tester le dashboard</Link>
-            <Link to="/register" className="btn btn-primary btn-sm">Essai gratuit 14j</Link>
+            <Link to="/dashboard" className="btn btn-primary btn-sm">Tester le dashboard</Link>
+            <Link to="/register" className="btn btn-sm">🔒 Compte (v1)</Link>
           </div>
         </div>
       </header>
@@ -28,27 +29,27 @@ export function LandingPage() {
       <section className="lp-hero">
         <div className="lp-container lp-hero-grid">
           <div>
-            <div className="lp-eyebrow">Catalogue vers WhatsApp & Instagram DM · 14 jours gratuits</div>
+            <div className="lp-eyebrow">Avant-première · Catalogue vers WhatsApp & Instagram DM</div>
             <h1 className="lp-h1">
               Transformez vos ventes WhatsApp en une vraie boutique claire et rapide.
             </h1>
             <p className="lp-lead">
               Arrêtez de répondre 50 fois par jour « t'as quoi en stock ? c'est combien ? ».
-              Partagez un lien catalogue élégant avec vos photos, prix, stock discret et frais de livraison.
+              Partagez un lien catalogue sécurisé (HTTPS) avec vos photos, prix, stock discret et frais de livraison.
               Vos clients composent leur panier et vous envoient une commande WhatsApp déjà prête.
             </p>
 
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 22 }}>
               <Link to="/dashboard" className="btn btn-primary lp-cta">
-                Tester tout en direct (sans compte) →
+                Tester tout le dashboard en direct →
               </Link>
               <Link to="/register" className="btn lp-cta">
-                Démarrer l'essai gratuit 14j
+                🔒 Création de compte à la v1
               </Link>
             </div>
 
             <div className="lp-trust-row">
-              <span>✓ Sans carte bancaire</span>
+              <span>✓ Démo complète sans inscription</span>
               <span>✓ Zéro commission sur vos ventes</span>
               <span>✓ 7 designs × 6 couleurs</span>
             </div>
@@ -65,7 +66,7 @@ export function LandingPage() {
                 />
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 15 }}>Atelier Sillage</div>
-                  <div style={{ fontSize: 12, color: "var(--muted)" }}>katalo/s/atelier-sillage · Mode Éditorial</div>
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>🔒 https://…/s/atelier-sillage · Mode Éditorial</div>
                 </div>
               </div>
               <span className="lp-pill-green">En ligne</span>
@@ -77,7 +78,7 @@ export function LandingPage() {
               </div>
               <div style={{ fontSize: 13, lineHeight: 1.55 }}>
                 Bonjour Atelier Sillage, voici ma commande :<br />
-                - 1x <strong>Naxos (100 ml)</strong> : 215,00 €<br />
+                - 1x <strong>XJ 1861 Naxos (100 ml)</strong> : 215,00 €<br />
                 - 1x <strong>Gris Charnel (Décant 10 ml)</strong> : 25,00 €<br />
                 Livraison : <strong>Mondial Relay (Offert dès 180 €)</strong><br />
                 Total estimé : <strong>240,00 €</strong><br />
@@ -105,7 +106,7 @@ export function LandingPage() {
               <div className="lp-step-num">01</div>
               <h3 className="lp-h3">Fini les DM répétitifs</h3>
               <p className="lp-p">
-                Un seul lien dans votre bio Insta, Snap ou statut WhatsApp. Vos clients filtrent par famille, budget ou disponibilité sans vous relancer.
+                Un seul lien sécurisé dans votre bio Insta, Snap ou statut WhatsApp. Vos clients filtrent par famille, budget ou disponibilité sans vous relancer.
               </p>
             </div>
             <div className="card-box">
@@ -144,7 +145,7 @@ export function LandingPage() {
               <h3 className="lp-h3">Atelier Sillage</h3>
               <ul className="lp-list">
                 <li>Flacons complets + décants 10 ml au choix</li>
-                <li>Accords olfactifs colorés & pyramide de notes</li>
+                <li>Accords olfactifs & vraies pyramides avec icônes</li>
                 <li>Stock discret (« Plus que 2 ») + déduction auto</li>
                 <li>Remise main propre IDF ou Mondial Relay / Colissimo</li>
               </ul>
@@ -198,14 +199,99 @@ export function LandingPage() {
         </div>
       </section>
 
+      {/* NEW: Côté vendeur — Imports & Gestion de stock */}
+      <section id="imports-stock" className="lp-band">
+        <div className="lp-container">
+          <div className="lp-section-head">
+            <div className="lp-eyebrow">Côté vendeur · Zéro perte de temps</div>
+            <h2 className="lp-h2">Importez votre stock en 30 secondes & gérez vos quantités sans stress</h2>
+            <p className="lp-p" style={{ maxWidth: 680 }}>
+              Vous avez déjà votre inventaire dans un tableau Excel, un Google Sheet, un PDF fournisseur ou même en photo ?
+              Importez-le en un clic et laissez Katalo gérer l'affichage discret du stock.
+            </p>
+          </div>
+
+          <div className="lp-grid-3" style={{ marginBottom: 24 }}>
+            <div className="card-box" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="lp-tag">Méthode 1 · Inclus Standard</div>
+              <h3 className="lp-h3">Import CSV / Google Sheet</h3>
+              <p className="lp-p">
+                Glissez votre fichier CSV ou collez votre tableau (Nom, Marque, Famille, Prix, Format, Stock). Toute votre vitrine se met à jour d'un seul coup.
+              </p>
+              <div style={{ marginTop: "auto", paddingTop: 10 }}>
+                <Link to="/dashboard?tab=imports" className="btn btn-sm">
+                  Tester l'import CSV →
+                </Link>
+              </div>
+            </div>
+
+            <div className="card-box" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="lp-tag">Méthode 2 · Plan Pro (IA)</div>
+              <h3 className="lp-h3">Scan Photo de boîtes ou PDF</h3>
+              <p className="lp-p">
+                Prenez en photo vos flacons / boîtes ou déposez votre carte traiteur PDF : l'IA extrait les références, reconstruit la pyramide olfactive et l'histoire, avec tableau de validation avant import.
+              </p>
+              <div style={{ marginTop: "auto", paddingTop: 10 }}>
+                <Link to="/dashboard?tab=imports" className="btn btn-primary btn-sm">
+                  Simuler un scan IA →
+                </Link>
+              </div>
+            </div>
+
+            <div className="card-box" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <div className="lp-tag">Méthode 3 · Manuel assisté</div>
+              <h3 className="lp-h3">Notes connues & fiches rapides</h3>
+              <p className="lp-p">
+                Ajoutez un produit à la main en piochant dans les 60+ notes olfactives déjà disponibles (avec icônes automatiques) ou en créant vos propres notes pour enrichir la base.
+              </p>
+              <div style={{ marginTop: "auto", paddingTop: 10 }}>
+                <Link to="/dashboard?tab=catalogue" className="btn btn-sm">
+                  Ouvrir l'éditeur Catalogue →
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          {/* Visual Discreet Inventory Flow */}
+          <div className="card-box" style={{ padding: 24 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
+              <div>
+                <div className="lp-tag">Gestion d'inventaire intelligente</div>
+                <h3 className="lp-h3" style={{ margin: "4px 0 0" }}>Comment fonctionne le stock discret côté client ?</h3>
+              </div>
+              <Link to="/dashboard?tab=imports" className="btn btn-sm">
+                Tester la démo stock →
+              </Link>
+            </div>
+            <div className="lp-grid-3">
+              <div style={{ padding: 14, borderRadius: 12, background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "var(--success)", marginBottom: 4 }}>1. Stock &gt; seuil (ex : 8 restants)</div>
+                <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>Totalement invisible au client</div>
+                <div style={{ fontSize: 13, color: "var(--muted)" }}>Vos concurrents et acheteurs ne voient jamais vos quantités réelles tant que le stock est confortable.</div>
+              </div>
+              <div style={{ padding: 14, borderRadius: 12, background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "var(--accent)", marginBottom: 4 }}>2. Sous le seuil (ex : ≤ 3 restants)</div>
+                <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>Badge « Plus que 2 » affiché</div>
+                <div style={{ fontSize: 13, color: "var(--muted)" }}>Crée automatiquement un sentiment d'urgence qui accélère la prise de commande sur WhatsApp.</div>
+              </div>
+              <div style={{ padding: 14, borderRadius: 12, background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+                <div style={{ fontSize: 12, fontWeight: 700, color: "var(--danger)", marginBottom: 4 }}>3. Stock à 0 ou commande validée</div>
+                <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 4 }}>Déduction auto & « Épuisé »</div>
+                <div style={{ fontSize: 13, color: "var(--muted)" }}>Confirmez la commande dans le dashboard : le stock baisse automatiquement (et reste désactivable en 1 clic pour les pâtissiers).</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Possibilités: 7 Displays x 6 Palettes */}
-      <section id="possibilites" className="lp-band">
+      <section id="possibilites" className="lp-section">
         <div className="lp-container">
           <div className="lp-section-head">
             <div className="lp-eyebrow">Possibilités visuelles</div>
             <h2 className="lp-h2">7 mises en page × 6 palettes + mode Clair/Sombre</h2>
             <p className="lp-p" style={{ maxWidth: 660 }}>
-              Changez l'identité complète de votre boutique en un clic sans toucher au code. Testez toutes les combinaisons dans le dashboard avant même de créer un compte.
+              Changez l'identité complète de votre boutique en un clic sans toucher au code. Testez toutes les combinaisons dans le dashboard en direct.
             </p>
           </div>
 
@@ -257,14 +343,14 @@ export function LandingPage() {
       </section>
 
       {/* Commande & Livraison */}
-      <section id="livraison" className="lp-section">
+      <section id="livraison" className="lp-band">
         <div className="lp-container">
           <div className="card-box" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 24, padding: 28 }}>
             <div>
               <div className="lp-eyebrow">Panier intelligent</div>
               <h2 className="lp-h2" style={{ marginTop: 6 }}>Livraison & coordonnées structurées dès la commande</h2>
               <p className="lp-p">
-                Fini les allers-retours pour demander le code postal ou rappeler le prix du point relais. Tout est calculé automatiquement avant l'envoi sur WhatsApp.
+                Nom, prénom, code postal et mode de livraison sont collectés proprement avant d'ouvrir WhatsApp. La livraison offerte se déclenche automatiquement dès votre seuil.
               </p>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -294,20 +380,20 @@ export function LandingPage() {
         </div>
       </section>
 
-      {/* Free Trial CTA */}
-      <section id="essai" className="lp-section" style={{ paddingTop: 12 }}>
+      {/* Pre-launch v1 CTA */}
+      <section id="essai" className="lp-section">
         <div className="lp-container">
           <div className="lp-trial-box">
             <div>
-              <div className="lp-eyebrow" style={{ color: "#fff", opacity: 0.85 }}>Offre de lancement</div>
+              <div className="lp-eyebrow" style={{ color: "#fff", opacity: 0.85 }}>Avant-première · Sortie v1 imminente</div>
               <h2 className="lp-h2" style={{ color: "#fff", margin: "6px 0 10px" }}>
-                Essai gratuit 14 jours — testez tout avant de publier
+                Testez tout dès aujourd'hui — création de compte ouverte à la v1
               </h2>
-              <p style={{ margin: 0, color: "rgba(255,255,255,0.88)", fontSize: 15, lineHeight: 1.6, maxWidth: 560 }}>
-                Explorez le dashboard interactif en mode bac à sable (vue vendeur + vue client en direct), testez les 7 displays et passez de fausses commandes. Quand tout vous plaît, publiez votre vraie boutique en 1 clic avec Google.
+              <p style={{ margin: 0, color: "rgba(255,255,255,0.88)", fontSize: 15, lineHeight: 1.6, maxWidth: 580 }}>
+                Explorez le dashboard interactif en mode bac à sable (vue vendeur + vue client Desktop/Mobile, imports CSV & Scan IA, gestion de stock discret et commande WhatsApp). La création de compte avec 14 jours d'essai gratuit ouvrira officiellement à la sortie de la v1.
               </p>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 240 }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, minWidth: 250 }}>
               <Link
                 to="/dashboard"
                 className="btn"
@@ -318,13 +404,10 @@ export function LandingPage() {
               <Link
                 to="/register"
                 className="btn"
-                style={{ background: "transparent", color: "#fff", borderColor: "rgba(255,255,255,0.55)", padding: "12px 18px" }}
+                style={{ background: "transparent", color: "#fff", borderColor: "rgba(255,255,255,0.45)", padding: "12px 18px" }}
               >
-                Créer mon compte (14j offerts)
+                🔒 Compte vendeur (sortie v1)
               </Link>
-              <div style={{ fontSize: 12, color: "rgba(255,255,255,0.8)", textAlign: "center" }}>
-                0 € aujourd'hui · Aucune carte bancaire demandée
-              </div>
             </div>
           </div>
         </div>
