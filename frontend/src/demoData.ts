@@ -1,13 +1,18 @@
-import type { ProductPublic, PublicShopPayload, Shop } from "./types";
+import type { Niche, ProductMerchant, ProductPublic, PublicShopPayload, Shop } from "./types";
 
-const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
+interface DemoShopEntry {
+  shop: Shop;
+  products: ProductMerchant[];
+}
+
+const DEMO_SHOPS: Record<string, DemoShopEntry> = {
   "atelier-sillage": {
     shop: {
       id: "atelier-sillage",
       name: "Atelier Sillage",
       slug: "atelier-sillage",
       niche: "parfum",
-      bio: "Parfums de niche & décants 10 ml expédiés sous 24h. Commande directe sur WhatsApp.",
+      bio: "Parfums de niche & décants 10 ml expédiés sous 24h. Commande directe sur WhatsApp, remise en main propre IDF ou livraison suivie.",
       channel: "whatsapp",
       contact_handle: "+33612345678",
       display_style: "minimal",
@@ -18,7 +23,11 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
       promo_code: "SILLAGE10",
       promo_pct: 10,
       free_shipping_at: 180,
+      mondial_relay_fee: 3.99,
+      colissimo_fee: 6.9,
+      hand_delivery_zone: "Île-de-France (Paris & proche banlieue)",
       show_nutrition: false,
+      trial_days_left: 14,
     },
     products: [
       {
@@ -30,9 +39,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 215,
         unit_label: "100 ml",
         price_per_100ml: 215,
+        stock: 6,
         available: true,
-        low_stock_remaining: null,
-        sold_out: false,
         image_url: "/uploads/studio/perfume_amber.jpg",
         position: 1,
         metadata_json: {
@@ -59,9 +67,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 185,
         unit_label: "50 ml",
         price_per_100ml: 370,
+        stock: 2,
         available: true,
-        low_stock_remaining: 2,
-        sold_out: false,
         image_url: "/uploads/studio/perfume_amber.jpg",
         position: 2,
         metadata_json: {
@@ -87,9 +94,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 230,
         unit_label: "100 ml",
         price_per_100ml: 230,
+        stock: 3,
         available: true,
-        low_stock_remaining: 3,
-        sold_out: false,
         image_url: "/uploads/studio/perfume_burgundy.jpg",
         position: 3,
         metadata_json: {
@@ -115,9 +121,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 88,
         unit_label: "100 ml",
         price_per_100ml: 88,
+        stock: 11,
         available: true,
-        low_stock_remaining: null,
-        sold_out: false,
         image_url: "/uploads/studio/perfume_wood.jpg",
         position: 4,
         metadata_json: {
@@ -143,9 +148,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 195,
         unit_label: "50 ml",
         price_per_100ml: 390,
+        stock: 5,
         available: true,
-        low_stock_remaining: null,
-        sold_out: false,
         image_url: "/uploads/studio/perfume_citrus.jpg",
         position: 5,
         metadata_json: {
@@ -171,9 +175,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 210,
         unit_label: "50 ml",
         price_per_100ml: 420,
+        stock: 1,
         available: true,
-        low_stock_remaining: 1,
-        sold_out: false,
         image_url: "/uploads/studio/perfume_oud.jpg",
         position: 6,
         metadata_json: {
@@ -199,9 +202,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 255,
         unit_label: "90 ml",
         price_per_100ml: 283,
+        stock: 4,
         available: true,
-        low_stock_remaining: null,
-        sold_out: false,
         image_url: "/uploads/studio/perfume_burgundy.jpg",
         position: 7,
         metadata_json: {
@@ -226,7 +228,7 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
       name: "Maison Noisette",
       slug: "maison-noisette",
       niche: "patisserie",
-      bio: "Pâtisserie artisanale & plateaux traiteur faits minute sur commande. Retrait ou livraison Paris / IDF.",
+      bio: "Pâtisserie artisanale & plateaux traiteur faits minute sur commande. Retrait IDF ou livraison suivie.",
       channel: "whatsapp",
       contact_handle: "+33698765432",
       display_style: "editorial",
@@ -237,7 +239,11 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
       promo_code: "BRUNCH10",
       promo_pct: 10,
       free_shipping_at: 80,
+      mondial_relay_fee: 3.99,
+      colissimo_fee: 6.9,
+      hand_delivery_zone: "Île-de-France (Retrait atelier ou remise main propre)",
       show_nutrition: false,
+      trial_days_left: 14,
     },
     products: [
       {
@@ -249,9 +255,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 18,
         unit_label: "Boîte de 5",
         price_per_100ml: null,
+        stock: 50,
         available: true,
-        low_stock_remaining: null,
-        sold_out: false,
         image_url: "/uploads/studio/pastry_cookies.jpg",
         position: 1,
         metadata_json: {
@@ -273,9 +278,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 24,
         unit_label: "Coffret 12",
         price_per_100ml: null,
+        stock: 50,
         available: true,
-        low_stock_remaining: null,
-        sold_out: false,
         image_url: "/uploads/studio/pastry_macarons.jpg",
         position: 2,
         metadata_json: {
@@ -297,9 +301,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 42,
         unit_label: "6 parts",
         price_per_100ml: null,
+        stock: 50,
         available: true,
-        low_stock_remaining: null,
-        sold_out: false,
         image_url: "/uploads/studio/pastry_pistachio_raspberry.jpg",
         position: 3,
         metadata_json: {
@@ -321,9 +324,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 34,
         unit_label: "Plateau de 16",
         price_per_100ml: null,
+        stock: 50,
         available: true,
-        low_stock_remaining: null,
-        sold_out: false,
         image_url: "/uploads/studio/catering_savory.jpg",
         position: 4,
         metadata_json: {
@@ -345,9 +347,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 16,
         unit_label: "Boîte de 8",
         price_per_100ml: null,
+        stock: 50,
         available: true,
-        low_stock_remaining: null,
-        sold_out: false,
         image_url: "/uploads/studio/pastry_financiers.jpg",
         position: 5,
         metadata_json: {
@@ -368,9 +369,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 32,
         unit_label: "6 à 8 parts",
         price_per_100ml: null,
+        stock: 50,
         available: true,
-        low_stock_remaining: null,
-        sold_out: false,
         image_url: "/uploads/studio/pastry_flan.jpg",
         position: 6,
         metadata_json: {
@@ -391,9 +391,8 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
         price: 68,
         unit_label: "Pour 4 personnes",
         price_per_100ml: null,
+        stock: 50,
         available: true,
-        low_stock_remaining: null,
-        sold_out: false,
         image_url: "/uploads/studio/catering_brunch.jpg",
         position: 7,
         metadata_json: {
@@ -410,12 +409,46 @@ const DEMO_SHOPS: Record<string, { shop: Shop; products: ProductPublic[] }> = {
   },
 };
 
-export function getDemoShop(slug: string): PublicShopPayload | null {
-  return DEMO_SHOPS[slug.toLowerCase()] || null;
+export function merchantToPublicProduct(p: ProductMerchant, shop: Shop): ProductPublic {
+  const soldOut = !p.available || (shop.inventory_enabled && p.stock <= 0);
+  const lowStockRemaining =
+    shop.inventory_enabled && !soldOut && p.stock <= shop.low_stock_threshold ? p.stock : null;
+  return {
+    id: p.id,
+    name: p.name,
+    brand_or_tag: p.brand_or_tag,
+    family: p.family,
+    short_description: p.short_description,
+    price: p.price,
+    unit_label: p.unit_label,
+    price_per_100ml: p.price_per_100ml,
+    available: !soldOut,
+    low_stock_remaining: lowStockRemaining,
+    sold_out: soldOut,
+    image_url: p.image_url,
+    position: p.position,
+    metadata_json: p.metadata_json,
+  };
 }
 
-export function getStarterProductsForNiche(niche: "parfum" | "patisserie"): ProductPublic[] {
-  return niche === "parfum"
-    ? DEMO_SHOPS["atelier-sillage"].products.slice(0, 4)
-    : DEMO_SHOPS["maison-noisette"].products.slice(0, 4);
+export function getDemoShop(slug: string): PublicShopPayload | null {
+  const entry = DEMO_SHOPS[slug.toLowerCase()];
+  if (!entry) return null;
+  return {
+    shop: structuredClone(entry.shop),
+    products: entry.products.map((p) => merchantToPublicProduct(p, entry.shop)),
+  };
+}
+
+export function getDemoMerchantBundle(niche: Niche): { shop: Shop; products: ProductMerchant[] } {
+  const key = niche === "patisserie" ? "maison-noisette" : "atelier-sillage";
+  const entry = DEMO_SHOPS[key];
+  return {
+    shop: structuredClone(entry.shop),
+    products: structuredClone(entry.products),
+  };
+}
+
+export function getStarterProductsForNiche(niche: Niche): ProductMerchant[] {
+  return getDemoMerchantBundle(niche).products.slice(0, 5);
 }

@@ -21,6 +21,9 @@
         "promoCode": { "type": "string", "description": "Optional promo code", "maxLength": 40 },
         "promoPct": { "type": "number", "description": "Promo discount percentage (0-90)" },
         "freeShippingAt": { "type": "number", "description": "Free shipping threshold in EUR" },
+        "mondialRelayFee": { "type": "number", "description": "Mondial Relay shipping fee in EUR (0-100)" },
+        "colissimoFee": { "type": "number", "description": "Colissimo shipping fee in EUR (0-100)" },
+        "handDeliveryZone": { "type": "string", "description": "Free hand delivery zone description (e.g. IDF)", "maxLength": 120 },
         "showNutrition": { "type": "boolean", "description": "Optional nutrition display for pastry shops" },
         "createdAt": { "type": "string", "description": "Firestore server timestamp" },
         "updatedAt": { "type": "string", "description": "Firestore server timestamp" }
@@ -64,10 +67,13 @@
       "properties": {
         "shopOwnerId": { "type": "string", "description": "UID of the merchant who owns the shop", "maxLength": 128 },
         "customerId": { "type": "string", "description": "UID of the authenticated user submitting the order", "maxLength": 128 },
-        "customerName": { "type": "string", "description": "Customer display name", "maxLength": 120 },
+        "customerName": { "type": "string", "description": "Customer full name (first + last)", "maxLength": 120 },
+        "customerPostalCode": { "type": "string", "description": "Customer postal code", "maxLength": 20 },
         "customerContact": { "type": "string", "description": "Customer WhatsApp/Instagram handle", "maxLength": 120 },
+        "deliveryMethod": { "type": "string", "description": "hand_idf, mondial_relay, or colissimo", "maxLength": 32 },
+        "shippingFee": { "type": "number", "description": "Applied shipping fee in EUR (0-200)" },
         "note": { "type": "string", "description": "Delivery or event note", "maxLength": 500 },
-        "items": { "type": "array", "description": "Ordered line items" },
+        "items": { "type": "array", "description": "Ordered line items (1-30)" },
         "promoCode": { "type": "string", "description": "Applied promo code", "maxLength": 40 },
         "discountAmount": { "type": "number", "description": "Discount in EUR" },
         "totalAmount": { "type": "number", "description": "Final order total in EUR" },
@@ -85,7 +91,7 @@
   "firestore": {
     "/shops/{shopSlug}": {
       "schema": "Shop",
-      "description": "Storefronts indexed by URL slug (list restricted to owner; get allowed when isPublic == true or owner)"
+      "description": "Storefronts indexed by URL slug (list restricted to owner; get allowed for non-existent slug checks, isPublic == true, or owner)"
     },
     "/shops/{shopSlug}/products/{productId}": {
       "schema": "Product",

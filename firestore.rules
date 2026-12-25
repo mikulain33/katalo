@@ -5,27 +5,30 @@ rules_version = '2';
 //   name (string <= 120), niche ('parfum'|'patisserie'), bio (string <= 500), channel ('whatsapp'|'instagram'),
 //   contactHandle (string <= 80), displayStyle (enum), palette (enum), customAccent (string <= 16),
 //   inventoryEnabled (bool), lowStockThreshold (number 1..100), promoCode (string <= 40), promoPct (number 0..90),
-//   freeShippingAt (number >= 0), showNutrition (bool), createdAt (server timestamp, immutable), updatedAt (server timestamp).
+//   freeShippingAt (number >= 0), mondialRelayFee (optional number 0..100), colissimoFee (optional number 0..100),
+//   handDeliveryZone (optional string <= 120), showNutrition (bool), createdAt (server timestamp, immutable),
+//   updatedAt (server timestamp).
 // - Subcollection /shops/{shopSlug}/products/{productId}: ownerId (string, immutable), name (string <= 160),
 //   brandOrTag (string <= 120), family (string <= 80), shortDescription (string <= 1000), price (number >= 0),
 //   unitLabel (string <= 60), pricePer100ml (optional number >= 0), stock (number 0..100000), available (bool),
-//   imageUrl (string <= 400000), position (number), metadata (optional map with allowlisted keys), createdAt (server timestamp, immutable).
+//   imageUrl (string <= 400000), position (number), metadata (optional map with bounded allowlisted keys), createdAt (server timestamp, immutable).
 // - Subcollection /shops/{shopSlug}/orders/{orderId}: shopOwnerId (string, immutable), customerId (string, immutable),
-//   customerName (string <= 120), customerContact (string <= 120), note (string <= 500), items (list 1..50),
+//   customerName (string <= 120), customerPostalCode (optional string <= 20), customerContact (string <= 120),
+//   deliveryMethod (optional enum), shippingFee (optional number 0..200), note (string <= 500), items (list 1..30),
 //   promoCode (string <= 40), discountAmount (number >= 0), totalAmount (number >= 0), status ('pending'|'confirmed'|'cancelled'),
 //   whatsappMessage (string <= 2000), createdAt (server timestamp, immutable).
 //
 // Access Matrix:
 // - /shops/{shopSlug}:
-//   - get: public only if resource.data.isPublic == true, OR authenticated owner (preventing access to unpublished shops).
-//   - list: authenticated owner ONLY (resource.data.ownerId == request.auth.uid) — prevents scraping all shops.
+//   - get: allowed if document does not exist (slug availability check), resource.data.isPublic == true, OR authenticated owner.
+//   - list: authenticated owner ONLY (resource.data.ownerId == request.auth.uid).
 //   - create/update/delete: authenticated owner only, with server timestamp and immutable field enforcement.
 // - /shops/{shopSlug}/products/{productId}:
-//   - get/list: readable only if parent shop has isPublic == true OR caller is the product owner.
-//   - create/update/delete: parent shop owner only, with strict schema & allowlisted metadata keys.
+//   - get/list: readable only if parent shop isPublic == true OR parent shop owner (supports unfiltered owner queries even when unpublished).
+//   - create/update/delete: parent shop owner only.
 // - /shops/{shopSlug}/orders/{orderId}:
 //   - get/list/update/delete: shop owner only (PII strictly private; update restricted to status field).
-//   - create: authenticated user only, status == 'pending', shopOwnerId matching parent shop, server timestamp enforced.
+//   - create: authenticated user only on a public shop (or owner), status == 'pending', server timestamp enforced.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -42,6 +45,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/shops/$(shopSlug)).data.isPublic == true;
     }
 
+    function isShopOwner(shopSlug) {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/shops/$(shopSlug))
+        && get(/databases/$(database)/documents/shops/$(shopSlug)).data.ownerId == request.auth.uid;
+    }
+
     function isValidShop(data, shopSlug) {
       return data.keys().hasAll([
           'ownerId', 'slug', 'isPublic', 'name', 'niche', 'bio', 'channel', 'contactHandle',
@@ -53,6 +62,7 @@ service cloud.firestore {
           'ownerId', 'slug', 'isPublic', 'name', 'niche', 'bio', 'channel', 'contactHandle',
           'displayStyle', 'palette', 'customAccent', 'inventoryEnabled',
           'lowStockThreshold', 'promoCode', 'promoPct', 'freeShippingAt',
+          'mondialRelayFee', 'colissimoFee', 'handDeliveryZone',
           'showNutrition', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
@@ -71,9 +81,23 @@ service cloud.firestore {
         && data.promoCode is string && data.promoCode.size() <= 40
         && data.promoPct is number && data.promoPct >= 0 && data.promoPct <= 90
         && data.freeShippingAt is number && data.freeShippingAt >= 0 && data.freeShippingAt <= 100000
+        && (!('mondialRelayFee' in data) || (data.mondialRelayFee is number && data.mondialRelayFee >= 0 && data.mondialRelayFee <= 100))
+        && (!('colissimoFee' in data) || (data.colissimoFee is number && data.colissimoFee >= 0 && data.colissimoFee <= 100))
+        && (!('handDeliveryZone' in data) || (data.handDeliveryZone is string && data.handDeliveryZone.size() <= 120))
         && data.showNutrition is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
+    }
+
+    function isValidProductMetadata(meta) {
+      return meta is map
+        && meta.keys().hasOnly(['decant_price', 'accords', 'notes', 'batches', 'allergens', 'nutrition'])
+        && (!('decant_price' in meta) || (meta.decant_price is number && meta.decant_price >= 0 && meta.decant_price <= 10000))
+        && (!('accords' in meta) || (meta.accords is list && meta.accords.size() <= 12))
+        && (!('notes' in meta) || (meta.notes is map && meta.notes.keys().hasOnly(['top', 'heart', 'base'])))
+        && (!('batches' in meta) || (meta.batches is list && meta.batches.size() <= 12))
+        && (!('allergens' in meta) || (meta.allergens is list && meta.allergens.size() <= 20))
+        && (!('nutrition' in meta) || (meta.nutrition is map && meta.nutrition.keys().size() <= 15));
     }
 
     function isValidProduct(data) {
@@ -98,8 +122,20 @@ service cloud.firestore {
         && data.available is bool
         && data.imageUrl is string && data.imageUrl.size() <= 400000
         && data.position is number && data.position >= 0 && data.position <= 10000
-        && (!('metadata' in data) || (data.metadata is map && data.metadata.keys().hasOnly(['decant_price', 'accords', 'notes', 'batches', 'allergens', 'nutrition'])))
+        && (!('metadata' in data) || isValidProductMetadata(data.metadata))
         && data.createdAt is timestamp;
+    }
+
+    function isValidOrderItem(item) {
+      return item is map
+        && item.keys().hasAll(['product_id', 'name', 'variant', 'qty', 'unit_price', 'line_total'])
+        && item.keys().hasOnly(['product_id', 'name', 'variant', 'qty', 'unit_price', 'line_total'])
+        && item.product_id is string && item.product_id.size() <= 128
+        && item.name is string && item.name.size() <= 160
+        && item.variant is string && item.variant.size() <= 80
+        && item.qty is number && item.qty >= 1 && item.qty <= 500
+        && item.unit_price is number && item.unit_price >= 0 && item.unit_price <= 100000
+        && item.line_total is number && item.line_total >= 0 && item.line_total <= 1000000;
     }
 
     function isValidOrder(data) {
@@ -109,16 +145,21 @@ service cloud.firestore {
           'whatsappMessage', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'shopOwnerId', 'customerId', 'customerName', 'customerContact', 'note',
+          'shopOwnerId', 'customerId', 'customerName', 'customerPostalCode', 'customerContact',
+          'deliveryMethod', 'shippingFee', 'note',
           'items', 'promoCode', 'discountAmount', 'totalAmount', 'status',
           'whatsappMessage', 'createdAt'
         ])
         && data.shopOwnerId is string && data.shopOwnerId.size() >= 1 && data.shopOwnerId.size() <= 128
         && data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128
         && data.customerName is string && data.customerName.size() <= 120
+        && (!('customerPostalCode' in data) || (data.customerPostalCode is string && data.customerPostalCode.size() <= 20))
         && data.customerContact is string && data.customerContact.size() <= 120
+        && (!('deliveryMethod' in data) || data.deliveryMethod in ['hand_idf', 'mondial_relay', 'colissimo'])
+        && (!('shippingFee' in data) || (data.shippingFee is number && data.shippingFee >= 0 && data.shippingFee <= 200))
         && data.note is string && data.note.size() <= 500
-        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 30
+        && isValidOrderItem(data.items[0])
         && data.promoCode is string && data.promoCode.size() <= 40
         && data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 100000
         && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 1000000
@@ -128,7 +169,8 @@ service cloud.firestore {
     }
 
     match /shops/{shopSlug} {
-      allow get: if resource.data.isPublic == true
+      allow get: if resource == null
+        || resource.data.isPublic == true
         || (isAuthenticated() && resource.data.ownerId == request.auth.uid);
       allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
       allow create: if isAuthenticated()
@@ -145,11 +187,8 @@ service cloud.firestore {
         && resource.data.ownerId == request.auth.uid;
 
       match /products/{productId} {
-        allow get, list: if isShopPublic(shopSlug)
-          || (isAuthenticated() && resource.data.ownerId == request.auth.uid);
-        allow create: if isAuthenticated()
-          && exists(/databases/$(database)/documents/shops/$(shopSlug))
-          && get(/databases/$(database)/documents/shops/$(shopSlug)).data.ownerId == request.auth.uid
+        allow get, list: if isShopPublic(shopSlug) || isShopOwner(shopSlug);
+        allow create: if isShopOwner(shopSlug)
           && request.resource.data.ownerId == request.auth.uid
           && request.resource.data.createdAt == request.time
           && isValidProduct(request.resource.data);
@@ -168,7 +207,7 @@ service cloud.firestore {
           && request.resource.data.customerId == request.auth.uid
           && request.resource.data.status == 'pending'
           && request.resource.data.createdAt == request.time
-          && exists(/databases/$(database)/documents/shops/$(shopSlug))
+          && (isShopPublic(shopSlug) || isShopOwner(shopSlug))
           && request.resource.data.shopOwnerId == get(/databases/$(database)/documents/shops/$(shopSlug)).data.ownerId
           && isValidOrder(request.resource.data);
         allow update: if isAuthenticated()

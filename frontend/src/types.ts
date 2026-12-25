@@ -12,6 +12,8 @@ export type DisplayStyle =
 
 export type PaletteKey = "ambre" | "emeraude" | "terracotta" | "bordeaux" | "cobalt" | "prune";
 
+export type DeliveryMethod = "hand_idf" | "mondial_relay" | "colissimo";
+
 export interface Shop {
   id: string;
   ownerId?: string;
@@ -30,7 +32,11 @@ export interface Shop {
   promo_code: string;
   promo_pct: number;
   free_shipping_at: number;
+  mondial_relay_fee: number;
+  colissimo_fee: number;
+  hand_delivery_zone: string;
   show_nutrition: boolean;
+  trial_days_left?: number;
 }
 
 export interface Accord {
@@ -104,8 +110,14 @@ export interface CartItem {
 
 export interface OrderRecord {
   id: string;
+  customer_first_name?: string;
+  customer_last_name?: string;
   customer_name: string;
+  customer_postal_code?: string;
   customer_contact: string;
+  delivery_method?: DeliveryMethod;
+  delivery_label?: string;
+  shipping_fee?: number;
   note: string;
   items_json: Array<{
     product_id: string;

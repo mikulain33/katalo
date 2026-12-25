@@ -48,17 +48,22 @@ export function AuthPage({ mode }: Props) {
   const isEmbedded = window.self !== window.top;
 
   return (
-    <div style={{ maxWidth: 440, margin: "64px auto", padding: "0 20px" }}>
+    <div style={{ maxWidth: 460, margin: "64px auto", padding: "0 20px" }}>
       <Link to="/" style={{ fontFamily: "var(--font-serif)", fontSize: 24, fontWeight: 700, display: "inline-block", marginBottom: 24 }}>
         ← Katalo
       </Link>
 
       <div className="card-box">
-        <h2 style={{ margin: "0 0 6px", fontFamily: "var(--font-serif)", fontSize: 26 }}>
-          {mode === "login" ? "Espace vendeur" : "Créer ma boutique"}
+        <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--accent)", marginBottom: 6 }}>
+          {mode === "register" ? "Essai gratuit 14 jours · Sans carte bancaire" : "Espace vendeur"}
+        </div>
+        <h2 style={{ margin: "0 0 8px", fontFamily: "var(--font-serif)", fontSize: 28 }}>
+          {mode === "login" ? "Connexion à votre boutique" : "Démarrez votre essai gratuit"}
         </h2>
-        <p style={{ margin: "0 0 20px", fontSize: 14, color: "var(--muted)", lineHeight: 1.5 }}>
-          Connectez-vous avec votre compte Google pour créer et gérer votre catalogue WhatsApp en temps réel.
+        <p style={{ margin: "0 0 20px", fontSize: 14, color: "var(--muted)", lineHeight: 1.55 }}>
+          {mode === "register"
+            ? "Connectez votre compte Google pour sauvegarder votre boutique et obtenir votre lien public WhatsApp. Zéro prélèvement pendant 14 jours."
+            : "Retrouvez votre catalogue, vos réglages de livraison et vos commandes."}
         </p>
 
         <button
@@ -69,6 +74,14 @@ export function AuthPage({ mode }: Props) {
         >
           {loading ? "Connexion en cours..." : "Continuer avec Google"}
         </button>
+
+        <Link
+          to="/dashboard"
+          className="btn"
+          style={{ width: "100%", marginTop: 10, padding: "11px 16px" }}
+        >
+          Ou tester tout le dashboard sans compte →
+        </Link>
 
         {(isEmbedded || needsBrowserTab) && (
           <div style={{ marginTop: 14, padding: 12, borderRadius: 10, background: "var(--surface-alt)", fontSize: 13 }}>
@@ -85,14 +98,6 @@ export function AuthPage({ mode }: Props) {
         )}
 
         {error && <div style={{ color: "var(--danger)", fontSize: 13, marginTop: 12 }}>{error}</div>}
-
-        <div style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--border)", fontSize: 13, color: "var(--muted)" }}>
-          Ou explorez directement les boutiques démo publiques :
-          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-            <Link to="/s/atelier-sillage" className="btn btn-sm">Démo Parfums</Link>
-            <Link to="/s/maison-noisette" className="btn btn-sm">Démo Pâtisserie</Link>
-          </div>
-        </div>
       </div>
     </div>
   );

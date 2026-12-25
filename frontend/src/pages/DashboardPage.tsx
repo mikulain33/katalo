@@ -1,43 +1,57 @@
-import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { api } from "../api";
-import { auth, signOutMerchant } from "../firebase";
+import { StorefrontView } from "../components/StorefrontView";
+import { getDemoMerchantBundle, merchantToPublicProduct } from "../demoData";
+import { auth, signInWithGoogle, signOutMerchant } from "../firebase";
 import { DISPLAY_STYLES, PALETTES } from "../types";
 import type { DisplayStyle, Niche, OrderRecord, PaletteKey, ProductMerchant, Shop } from "../types";
 
-type Tab = "catalogue" | "apparence" | "commandes" | "parametres";
+type Tab = "apparence" | "catalogue" | "preview" | "commandes" | "parametres";
 
 export function DashboardPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialNiche: Niche = searchParams.get("niche") === "patisserie" ? "patisserie" : "parfum";
+  const initialDisplay = (searchParams.get("display") || "") as DisplayStyle | "";
+
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [tab, setTab] = useState<Tab>("catalogue");
-  const [shop, setShop] = useState<Shop | null>(null);
-  const [loadingShop, setLoadingShop] = useState(true);
-  const [products, setProducts] = useState<ProductMerchant[]>([]);
+  const [isSandbox, setIsSandbox] = useState(true);
+  const [tab, setTab] = useState<Tab>(initialDisplay ? "apparence" : "apparence");
+  const [previewDevice, setPreviewDevice] = useState<"desktop" | "mobile">("desktop");
+
+  const [shop, setShop] = useState<Shop>(() => {
+    const bundle = getDemoMerchantBundle(initialNiche);
+    if (initialDisplay && DISPLAY_STYLES.some((d) => d.id === initialDisplay)) {
+      bundle.shop.display_style = initialDisplay;
+    }
+    return bundle.shop;
+  });
+  const [products, setProducts] = useState<ProductMerchant[]>(() => getDemoMerchantBundle(initialNiche).products);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [publishing, setPublishing] = useState(false);
 
-  // First-time shop creation form
-  const [createName, setCreateName] = useState("");
-  const [createNiche, setCreateNiche] = useState<Niche>("parfum");
-  const [createPhone, setCreatePhone] = useState("+33612345678");
-  const [creatingShop, setCreatingShop] = useState(false);
+  // Publish modal state (when signed-in user has no Firestore shop yet, or clicks Publish from Sandbox)
+  const [showPublishModal, setShowPublishModal] = useState(false);
+  const [pubName, setPubName] = useState("");
+  const [pubPhone, setPubPhone] = useState("+33612345678");
 
   // New product form
   const [newName, setNewName] = useState("");
   const [newBrand, setNewBrand] = useState("");
   const [newFamily, setNewFamily] = useState("");
-  const [newPrice, setNewPrice] = useState("120");
-  const [newUnit, setNewUnit] = useState("100 ml");
+  const [newPrice, setNewPrice] = useState(initialNiche === "patisserie" ? "24" : "120");
+  const [newUnit, setNewUnit] = useState(initialNiche === "patisserie" ? "Boîte de 6" : "100 ml");
   const [newStock, setNewStock] = useState("5");
   const [newDesc, setNewDesc] = useState("");
 
   const flash = (msg: string) => {
     setNotice(msg);
-    setTimeout(() => setNotice(""), 2600);
+    setTimeout(() => setNotice(""), 2800);
   };
 
   useEffect(() => {
@@ -45,57 +59,97 @@ export function DashboardPage() {
       setUser(u);
       setAuthReady(true);
       if (!u) {
-        navigate("/login");
+        setIsSandbox(true);
         return;
       }
-      setLoadingShop(true);
       try {
-        const s = await api.getMyShop();
-        setShop(s);
-        if (s) {
-          const [p, o] = await Promise.all([api.listProducts(s.slug), api.listOrders(s)]);
+        const existingShop = await api.getMyShop();
+        if (existingShop) {
+          setIsSandbox(false);
+          setShop(existingShop);
+          const [p, o] = await Promise.all([api.listProducts(existingShop.slug), api.listOrders(existingShop)]);
           setProducts(p);
           setOrders(o);
-          if (s.niche === "patisserie") {
+          if (existingShop.niche === "patisserie") {
             setNewPrice("24");
             setNewUnit("Boîte de 6");
           }
+        } else {
+          // Signed in, no shop published yet -> stay in interactive sandbox ready to publish!
+          setIsSandbox(true);
         }
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Erreur de chargement");
-      } finally {
-        setLoadingShop(false);
+        setError(e instanceof Error ? e.message : "Erreur de chargement Firestore");
       }
     });
     return () => unsub();
-  }, [navigate]);
+  }, []);
 
-  const handleCreateShop = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!createName.trim()) return;
+  const publicProducts = useMemo(
+    () => products.map((p) => merchantToPublicProduct(p, shop)),
+    [products, shop]
+  );
+
+  const switchSandboxNiche = (niche: Niche) => {
+    const bundle = getDemoMerchantBundle(niche);
+    setShop(bundle.shop);
+    setProducts(bundle.products);
+    setOrders([]);
+    setNewPrice(niche === "patisserie" ? "24" : "120");
+    setNewUnit(niche === "patisserie" ? "Boîte de 6" : "100 ml");
+    flash(niche === "parfum" ? "Démo Parfums chargée" : "Démo Pâtisserie / Traiteur chargée");
+  };
+
+  const handleStartPublish = async () => {
     setError("");
-    setCreatingShop(true);
+    if (!user) {
+      try {
+        const res = await signInWithGoogle();
+        if (!res) return;
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Connexion Google annulée ou bloquée.");
+        return;
+      }
+    }
+    setPubName(shop.name);
+    setPubPhone(shop.contact_handle || "+33612345678");
+    setShowPublishModal(true);
+  };
+
+  const handleConfirmPublish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pubName.trim()) return;
+    setError("");
+    setPublishing(true);
     try {
       const created = await api.createMyShop({
-        name: createName.trim(),
-        niche: createNiche,
-        contact_handle: createPhone.trim(),
+        name: pubName.trim(),
+        niche: shop.niche,
+        contact_handle: pubPhone.trim(),
+        presetShop: shop,
+        presetProducts: products,
       });
+      setIsSandbox(false);
       setShop(created);
-      const p = await api.listProducts(created.slug);
-      setProducts(p);
+      const savedProds = await api.listProducts(created.slug);
+      setProducts(savedProds);
       setOrders([]);
-      flash("Boutique créée et en ligne !");
+      setShowPublishModal(false);
+      flash("Boutique publiée ! Votre essai gratuit 14 jours est actif.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur création boutique");
+      setError(err instanceof Error ? err.message : "Erreur lors de la publication");
     } finally {
-      setCreatingShop(false);
+      setPublishing(false);
     }
   };
 
-  const handlePatchShop = async (patch: Partial<Shop>, msg = "Réglages enregistrés") => {
-    if (!shop) return;
+  const handlePatchShop = async (patch: Partial<Shop>, msg = "Réglages mis à jour") => {
     setError("");
+    if (isSandbox) {
+      setShop((prev) => ({ ...prev, ...patch }));
+      flash(msg);
+      return;
+    }
     try {
       const updated = await api.updateMyShop(shop.slug, patch);
       setShop(updated);
@@ -107,20 +161,37 @@ export function DashboardPage() {
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!shop || !newName.trim()) return;
+    if (!newName.trim()) return;
     setError("");
+    const baseProd: Omit<ProductMerchant, "id"> = {
+      name: newName.trim(),
+      brand_or_tag: newBrand.trim() || (shop.niche === "parfum" ? "Maison" : "Artisanal"),
+      family: newFamily.trim() || (shop.niche === "parfum" ? "Ambré" : "Biscuits"),
+      price: Number(newPrice) || 0,
+      unit_label: newUnit.trim() || "Unité",
+      price_per_100ml: null,
+      stock: Number(newStock) || 0,
+      short_description: newDesc.trim(),
+      available: true,
+      image_url:
+        shop.niche === "parfum"
+          ? "/uploads/studio/perfume_amber.jpg"
+          : "/uploads/studio/pastry_cookies.jpg",
+      position: products.length + 1,
+      metadata_json: {},
+    };
+
+    if (isSandbox) {
+      setProducts((prev) => [...prev, { ...baseProd, id: `local-${Date.now()}` }]);
+      setNewName("");
+      setNewBrand("");
+      setNewDesc("");
+      flash("Produit ajouté (visible en direct dans la vue client)");
+      return;
+    }
+
     try {
-      const created = await api.createProduct(shop.slug, {
-        name: newName.trim(),
-        brand_or_tag: newBrand.trim(),
-        family: newFamily.trim() || (shop.niche === "parfum" ? "Ambré" : "Biscuits"),
-        price: Number(newPrice) || 0,
-        unit_label: newUnit.trim() || "Unité",
-        stock: Number(newStock) || 0,
-        short_description: newDesc.trim(),
-        available: true,
-        position: products.length + 1,
-      });
+      const created = await api.createProduct(shop.slug, baseProd);
       setProducts((prev) => [...prev, created]);
       setNewName("");
       setNewBrand("");
@@ -132,7 +203,10 @@ export function DashboardPage() {
   };
 
   const handleUpdateProduct = async (id: string, patch: Partial<ProductMerchant>) => {
-    if (!shop) return;
+    if (isSandbox) {
+      setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+      return;
+    }
     try {
       const updated = await api.updateProduct(shop.slug, id, patch);
       setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
@@ -142,9 +216,15 @@ export function DashboardPage() {
   };
 
   const handleUploadImage = async (id: string, file: File | undefined) => {
-    if (!shop || !file) return;
+    if (!file) return;
     setError("");
     try {
+      if (isSandbox) {
+        const dataUrl = await api.compressLocalImage(file);
+        setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, image_url: dataUrl } : p)));
+        flash("Photo mise à jour dans l'aperçu");
+        return;
+      }
       const updated = await api.uploadProductImage(shop.slug, id, file);
       setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
       flash("Photo mise à jour");
@@ -154,7 +234,11 @@ export function DashboardPage() {
   };
 
   const handleDeleteProduct = async (id: string) => {
-    if (!shop) return;
+    if (isSandbox) {
+      setProducts((prev) => prev.filter((p) => p.id !== id));
+      flash("Produit supprimé");
+      return;
+    }
     try {
       await api.deleteProduct(shop.slug, id);
       setProducts((prev) => prev.filter((p) => p.id !== id));
@@ -164,8 +248,33 @@ export function DashboardPage() {
     }
   };
 
+  const handlePreviewOrderCreated = (order: OrderRecord) => {
+    setOrders((prev) => [order, ...prev]);
+    flash(`Commande test #${order.id} ajoutée dans l'onglet Commandes !`);
+  };
+
   const handleOrderStatus = async (order: OrderRecord, status: "pending" | "confirmed" | "cancelled") => {
-    if (!shop) return;
+    if (isSandbox) {
+      setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status } : o)));
+      if (shop.inventory_enabled && order.status !== status) {
+        setProducts((prev) =>
+          prev.map((prod) => {
+            const matched = order.items_json.find((it) => it.product_id === prod.id);
+            if (!matched) return prod;
+            if (status === "confirmed" && order.status !== "confirmed") {
+              return { ...prod, stock: Math.max(0, prod.stock - matched.qty) };
+            }
+            if (order.status === "confirmed" && status !== "confirmed") {
+              return { ...prod, stock: prod.stock + matched.qty };
+            }
+            return prod;
+          })
+        );
+      }
+      flash(status === "confirmed" ? "Commande confirmée (stock déduit en direct !)" : "Statut mis à jour");
+      return;
+    }
+
     try {
       const updated = await api.updateOrderStatus(shop, order, status, products);
       setOrders((prev) => prev.map((o) => (o.id === order.id ? updated : o)));
@@ -177,51 +286,8 @@ export function DashboardPage() {
     }
   };
 
-  if (!authReady || loadingShop) {
-    return <div style={{ padding: 48, textAlign: "center", color: "var(--muted)" }}>Chargement du tableau de bord...</div>;
-  }
-
-  // First-time merchant onboarding
-  if (!shop) {
-    return (
-      <div style={{ maxWidth: 480, margin: "60px auto", padding: "0 20px" }}>
-        <div className="card-box">
-          <div style={{ fontSize: 12, color: "var(--accent)", fontWeight: 700, textTransform: "uppercase" }}>
-            Bienvenue {user?.displayName || ""}
-          </div>
-          <h2 style={{ margin: "6px 0 8px", fontFamily: "var(--font-serif)", fontSize: 28 }}>
-            Créez votre boutique Katalo
-          </h2>
-          <p style={{ margin: "0 0 18px", fontSize: 14, color: "var(--muted)" }}>
-            Nous pré-remplissons 4 produits exemples pour que votre lien WhatsApp soit prêt en 10 secondes.
-          </p>
-
-          <form onSubmit={handleCreateShop} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <input
-              className="input"
-              required
-              placeholder="Nom de votre boutique (ex: Maison Sillage)"
-              value={createName}
-              onChange={(e) => setCreateName(e.target.value)}
-            />
-            <select className="select" value={createNiche} onChange={(e) => setCreateNiche(e.target.value as Niche)}>
-              <option value="parfum">Parfumerie / Décants</option>
-              <option value="patisserie">Pâtisserie / Traiteur</option>
-            </select>
-            <input
-              className="input"
-              placeholder="Numéro WhatsApp (ex: +33612345678)"
-              value={createPhone}
-              onChange={(e) => setCreatePhone(e.target.value)}
-            />
-            {error && <div style={{ color: "var(--danger)", fontSize: 13 }}>{error}</div>}
-            <button className="btn btn-primary" type="submit" disabled={creatingShop}>
-              {creatingShop ? "Création en cours..." : "Lancer ma boutique →"}
-            </button>
-          </form>
-        </div>
-      </div>
-    );
+  if (!authReady) {
+    return <div style={{ padding: 48, textAlign: "center", color: "var(--muted)" }}>Chargement de Katalo...</div>;
   }
 
   const publicUrl = `${window.location.origin}/s/${shop.slug}`;
@@ -229,60 +295,128 @@ export function DashboardPage() {
   return (
     <div className="dash-shell">
       <aside className="dash-sidebar">
-        <div style={{ padding: "4px 10px 16px" }}>
-          <div style={{ fontFamily: "var(--font-serif)", fontSize: 22, fontWeight: 700 }}>Katalo</div>
+        <div style={{ padding: "4px 10px 14px" }}>
+          <Link to="/" style={{ fontFamily: "var(--font-serif)", fontSize: 22, fontWeight: 700, display: "block" }}>
+            Katalo
+          </Link>
           <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 2 }}>{shop.name}</div>
+          <div
+            style={{
+              marginTop: 8,
+              display: "inline-block",
+              fontSize: 11,
+              fontWeight: 700,
+              padding: "3px 8px",
+              borderRadius: 99,
+              background: isSandbox ? "rgba(184,115,42,0.15)" : "rgba(21,128,61,0.14)",
+              color: isSandbox ? "var(--accent)" : "var(--success)",
+            }}
+          >
+            {isSandbox ? "Mode Essai Interactif" : `Essai gratuit · ${shop.trial_days_left ?? 14}j restants`}
+          </div>
         </div>
 
-        <button className={`dash-nav-btn ${tab === "catalogue" ? "active" : ""}`} onClick={() => setTab("catalogue")}>
-          Catalogue ({products.length})
-        </button>
         <button className={`dash-nav-btn ${tab === "apparence" ? "active" : ""}`} onClick={() => setTab("apparence")}>
-          Apparence & Style
+          1. Apparence & Displays
+        </button>
+        <button className={`dash-nav-btn ${tab === "preview" ? "active" : ""}`} onClick={() => setTab("preview")}>
+          2. Tester vue client
+        </button>
+        <button className={`dash-nav-btn ${tab === "catalogue" ? "active" : ""}`} onClick={() => setTab("catalogue")}>
+          3. Catalogue ({products.length})
         </button>
         <button className={`dash-nav-btn ${tab === "commandes" ? "active" : ""}`} onClick={() => setTab("commandes")}>
-          Commandes ({orders.length})
+          4. Commandes ({orders.length})
         </button>
         <button className={`dash-nav-btn ${tab === "parametres" ? "active" : ""}`} onClick={() => setTab("parametres")}>
-          Paramètres & Stock
+          5. Livraison & Stock
         </button>
 
         <div style={{ marginTop: "auto", paddingTop: 18, display: "flex", flexDirection: "column", gap: 8 }}>
-          <Link to={`/s/${shop.slug}`} target="_blank" className="btn btn-primary btn-sm">
-            Voir ma boutique ↗
-          </Link>
-          <button
-            className="btn btn-sm"
-            onClick={() => {
-              navigator.clipboard?.writeText(publicUrl);
-              flash("Lien boutique copié !");
-            }}
-          >
-            Copier le lien public
-          </button>
-          <button
-            className="btn btn-sm"
-            onClick={async () => {
-              await signOutMerchant();
-              navigate("/login");
-            }}
-          >
-            Déconnexion
-          </button>
+          {isSandbox ? (
+            <button className="btn btn-primary btn-sm" onClick={handleStartPublish}>
+              Publier ma boutique (14j gratuits)
+            </button>
+          ) : (
+            <>
+              <Link to={`/s/${shop.slug}`} target="_blank" className="btn btn-primary btn-sm">
+                Ouvrir ma boutique ↗
+              </Link>
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  navigator.clipboard?.writeText(publicUrl);
+                  flash("Lien boutique copié !");
+                }}
+              >
+                Copier le lien public
+              </button>
+            </>
+          )}
+
+          {user ? (
+            <button
+              className="btn btn-sm"
+              onClick={async () => {
+                await signOutMerchant();
+                navigate("/");
+              }}
+            >
+              Déconnexion
+            </button>
+          ) : (
+            <Link to="/login" className="btn btn-sm">
+              Connexion vendeur
+            </Link>
+          )}
         </div>
       </aside>
 
-      <main className="dash-main">
+      <main className="dash-main" style={{ maxWidth: 1220 }}>
+        {/* Sandbox / Trial top banner */}
+        {isSandbox && (
+          <div className="dash-sandbox-bar">
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+              <span style={{ fontWeight: 700, fontSize: 13 }}>Bac à sable interactif :</span>
+              <button
+                className={`btn btn-sm ${shop.niche === "parfum" ? "btn-primary" : ""}`}
+                onClick={() => switchSandboxNiche("parfum")}
+              >
+                Parfums (Atelier Sillage)
+              </button>
+              <button
+                className={`btn btn-sm ${shop.niche === "patisserie" ? "btn-primary" : ""}`}
+                onClick={() => switchSandboxNiche("patisserie")}
+              >
+                Pâtisserie (Maison Noisette)
+              </button>
+            </div>
+            <button className="btn btn-primary btn-sm" onClick={handleStartPublish}>
+              Publier cette boutique (Essai 14j gratuit) →
+            </button>
+          </div>
+        )}
+
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20, flexWrap: "wrap", gap: 10 }}>
           <div>
             <h1 style={{ margin: 0, fontFamily: "var(--font-serif)", fontSize: 28 }}>
-              {tab === "catalogue" && "Mon Catalogue"}
-              {tab === "apparence" && "Apparence & Colorimétrie"}
-              {tab === "commandes" && "Commandes reçues"}
-              {tab === "parametres" && "Paramètres de la boutique"}
+              {tab === "apparence" && "Apparence, Displays & Aperçu en direct"}
+              {tab === "preview" && "Simulation complète côté client"}
+              {tab === "catalogue" && "Mon Catalogue produits"}
+              {tab === "commandes" && "Commandes reçues & suivi stock"}
+              {tab === "parametres" && "Livraison, Stock discret & Paramètres"}
             </h1>
             <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 4 }}>
-              Lien public : <Link to={`/s/${shop.slug}`} style={{ color: "var(--accent)", fontWeight: 600 }}>/s/{shop.slug}</Link>
+              {isSandbox ? (
+                <>Testez chaque display, modifiez les prix et passez une commande test dans l'aperçu avant de publier.</>
+              ) : (
+                <>
+                  Lien public :{" "}
+                  <Link to={`/s/${shop.slug}`} target="_blank" style={{ color: "var(--accent)", fontWeight: 600 }}>
+                    /s/{shop.slug} ↗
+                  </Link>
+                </>
+              )}
             </div>
           </div>
 
@@ -299,7 +433,161 @@ export function DashboardPage() {
           </div>
         )}
 
-        {/* TAB 1: CATALOGUE */}
+        {/* TAB 1: APPARENCE + LIVE STOREFRONT PREVIEW */}
+        {tab === "apparence" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+            <div className="card-box">
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 12 }}>
+                <h3 style={{ margin: 0, fontSize: 16 }}>1. Choisissez un style d'affichage (cliquez pour voir le rendu immédiat)</h3>
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))", gap: 10 }}>
+                {DISPLAY_STYLES.map((st) => {
+                  const active = shop.display_style === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      onClick={() => handlePatchShop({ display_style: st.id as DisplayStyle }, `Display « ${st.label} » appliqué`)}
+                      style={{
+                        textAlign: "left",
+                        padding: 12,
+                        borderRadius: 11,
+                        border: active ? "2px solid var(--accent)" : "1px solid var(--border)",
+                        background: active ? "var(--accent-soft)" : "var(--surface)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                        <strong style={{ fontSize: 14 }}>{st.label}</strong>
+                        {st.badge && <span style={{ fontSize: 10, color: "var(--muted)" }}>{st.badge}</span>}
+                      </div>
+                      <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4, lineHeight: 1.35 }}>{st.desc}</div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ marginTop: 18, paddingTop: 16, borderTop: "1px solid var(--border)", display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>2. Colorimétrie :</span>
+                {PALETTES.map((pal) => {
+                  const active = shop.palette === pal.id && !shop.custom_accent;
+                  return (
+                    <button
+                      key={pal.id}
+                      className="btn btn-sm"
+                      style={{
+                        borderColor: active ? pal.swatch : undefined,
+                        borderWidth: active ? 2 : 1,
+                      }}
+                      onClick={() => handlePatchShop({ palette: pal.id as PaletteKey, custom_accent: "" }, `Palette ${pal.label} appliquée`)}
+                    >
+                      <span style={{ width: 12, height: 12, borderRadius: "50%", background: pal.swatch, display: "inline-block" }} />
+                      {pal.label}
+                    </button>
+                  );
+                })}
+                <label style={{ fontSize: 12, color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 6, marginLeft: 4 }}>
+                  Libre :
+                  <input
+                    type="color"
+                    value={shop.custom_accent || "#b8732a"}
+                    onChange={(e) => handlePatchShop({ custom_accent: e.target.value }, "Couleur personnalisée appliquée")}
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* Live interactive storefront preview directly below */}
+            <div className="card-box" style={{ padding: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 10 }}>
+                <div>
+                  <strong style={{ fontSize: 14 }}>Aperçu interactif en direct (côté client)</strong>
+                  <span style={{ fontSize: 12, color: "var(--muted)", marginLeft: 10 }}>
+                    Cliquez sur un produit, testez la recherche, le mode Clair/Sombre et le panier WhatsApp
+                  </span>
+                </div>
+                <div style={{ display: "flex", gap: 6 }}>
+                  <button
+                    className={`btn btn-sm ${previewDevice === "desktop" ? "btn-primary" : ""}`}
+                    onClick={() => setPreviewDevice("desktop")}
+                  >
+                    Desktop
+                  </button>
+                  <button
+                    className={`btn btn-sm ${previewDevice === "mobile" ? "btn-primary" : ""}`}
+                    onClick={() => setPreviewDevice("mobile")}
+                  >
+                    Mobile (390px)
+                  </button>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  maxWidth: previewDevice === "mobile" ? 390 : "100%",
+                  margin: "0 auto",
+                  border: "1px solid var(--border)",
+                  borderRadius: 14,
+                  overflow: "hidden",
+                  boxShadow: previewDevice === "mobile" ? "0 18px 40px rgba(0,0,0,0.12)" : "none",
+                }}
+              >
+                <StorefrontView
+                  shop={shop}
+                  products={publicProducts}
+                  embedded
+                  onOrderCreated={handlePreviewOrderCreated}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 2: FULL CLIENT SIMULATION */}
+        {tab === "preview" && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10 }}>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                {DISPLAY_STYLES.map((st) => (
+                  <button
+                    key={st.id}
+                    className={`btn btn-sm ${shop.display_style === st.id ? "btn-primary" : ""}`}
+                    onClick={() => handlePatchShop({ display_style: st.id as DisplayStyle }, `Display « ${st.label} »`)}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button className={`btn btn-sm ${previewDevice === "desktop" ? "btn-primary" : ""}`} onClick={() => setPreviewDevice("desktop")}>
+                  Desktop
+                </button>
+                <button className={`btn btn-sm ${previewDevice === "mobile" ? "btn-primary" : ""}`} onClick={() => setPreviewDevice("mobile")}>
+                  Mobile (390px)
+                </button>
+              </div>
+            </div>
+
+            <div
+              style={{
+                maxWidth: previewDevice === "mobile" ? 390 : "100%",
+                margin: "0 auto",
+                width: "100%",
+                border: "1px solid var(--border)",
+                borderRadius: 14,
+                overflow: "hidden",
+              }}
+            >
+              <StorefrontView
+                shop={shop}
+                products={publicProducts}
+                embedded
+                onOrderCreated={handlePreviewOrderCreated}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: CATALOGUE */}
         {tab === "catalogue" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
             <form className="card-box" onSubmit={handleCreateProduct}>
@@ -327,7 +615,7 @@ export function DashboardPage() {
                   className="card-box"
                   style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap", padding: 14 }}
                 >
-                  <label style={{ cursor: "pointer", position: "relative" }} title="Cliquer pour changer la photo">
+                  <label style={{ cursor: "pointer" }} title="Cliquer pour changer la photo">
                     <div
                       style={{
                         width: 68,
@@ -408,90 +696,26 @@ export function DashboardPage() {
           </div>
         )}
 
-        {/* TAB 2: APPARENCE */}
-        {tab === "apparence" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-            <div className="card-box">
-              <h3 style={{ margin: "0 0 12px", fontSize: 16 }}>Style d'affichage ({DISPLAY_STYLES.length} variantes)</h3>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 12 }}>
-                {DISPLAY_STYLES.map((st) => {
-                  const active = shop.display_style === st.id;
-                  return (
-                    <button
-                      key={st.id}
-                      onClick={() => handlePatchShop({ display_style: st.id as DisplayStyle }, `Style « ${st.label} » activé`)}
-                      style={{
-                        textAlign: "left",
-                        padding: 14,
-                        borderRadius: 12,
-                        border: active ? "2px solid var(--accent)" : "1px solid var(--border)",
-                        background: active ? "var(--accent-soft)" : "var(--surface)",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
-                        <strong style={{ fontSize: 14 }}>{st.label}</strong>
-                        {st.badge && <span style={{ fontSize: 11, color: "var(--muted)" }}>{st.badge}</span>}
-                      </div>
-                      <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>{st.desc}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="card-box">
-              <h3 style={{ margin: "0 0 12px", fontSize: 16 }}>Colorimétrie (compatible mode clair & sombre visiteur)</h3>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-                {PALETTES.map((pal) => {
-                  const active = shop.palette === pal.id && !shop.custom_accent;
-                  return (
-                    <button
-                      key={pal.id}
-                      className="btn"
-                      style={{
-                        borderColor: active ? pal.swatch : undefined,
-                        borderWidth: active ? 2 : 1,
-                      }}
-                      onClick={() => handlePatchShop({ palette: pal.id as PaletteKey, custom_accent: "" }, `Palette ${pal.label} appliquée`)}
-                    >
-                      <span style={{ width: 14, height: 14, borderRadius: "50%", background: pal.swatch, display: "inline-block" }} />
-                      {pal.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <div style={{ marginTop: 14, display: "flex", alignItems: "center", gap: 10 }}>
-                <label style={{ fontSize: 13, color: "var(--muted)" }}>Ou couleur d'accent libre :</label>
-                <input
-                  type="color"
-                  value={shop.custom_accent || "#b8732a"}
-                  onChange={(e) => handlePatchShop({ custom_accent: e.target.value }, "Couleur personnalisée appliquée")}
-                />
-                {shop.custom_accent && (
-                  <button className="btn btn-sm" onClick={() => handlePatchShop({ custom_accent: "" }, "Couleur réinitialisée")}>
-                    Réinitialiser
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 3: COMMANDES */}
+        {/* TAB 4: COMMANDES */}
         {tab === "commandes" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {orders.length === 0 ? (
-              <div className="card-box" style={{ color: "var(--muted)", fontSize: 14 }}>
-                Aucune commande enregistrée pour l'instant.
+              <div className="card-box" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+                <div style={{ color: "var(--muted)", fontSize: 14 }}>
+                  Aucune commande encore. Passez une commande test dans l'onglet <strong>Tester vue client</strong> pour voir le récapitulatif et la déduction automatique du stock !
+                </div>
+                <button className="btn btn-primary btn-sm" onClick={() => setTab("preview")}>
+                  Tester une commande client →
+                </button>
               </div>
             ) : (
               orders.map((o) => (
                 <div key={o.id} className="card-box" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                     <div>
-                      <strong>Commande #{o.id.slice(0, 6).toUpperCase()}</strong> — {o.customer_name || "Client sans nom"}{" "}
-                      {o.customer_contact && <span style={{ color: "var(--muted)", fontSize: 13 }}>({o.customer_contact})</span>}
+                      <strong>Commande #{o.id.slice(0, 8).toUpperCase()}</strong> — {o.customer_name || "Client sans nom"}
+                      {o.customer_postal_code && <span style={{ color: "var(--muted)", fontSize: 13 }}> · CP {o.customer_postal_code}</span>}
+                      {o.customer_contact && <span style={{ color: "var(--muted)", fontSize: 13 }}> ({o.customer_contact})</span>}
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                       <strong>{o.total_amount.toFixed(2)} €</strong>
@@ -514,6 +738,11 @@ export function DashboardPage() {
                     {o.items_json.map((it, idx) => (
                       <div key={idx}>• {it.qty}× {it.name} ({it.variant}) — {it.line_total.toFixed(2)} €</div>
                     ))}
+                    {o.delivery_label && (
+                      <div style={{ marginTop: 4 }}>
+                        <strong>Livraison :</strong> {o.delivery_label}
+                      </div>
+                    )}
                     {o.note && <div style={{ marginTop: 4 }}>Note : « {o.note} »</div>}
                   </div>
 
@@ -535,17 +764,17 @@ export function DashboardPage() {
           </div>
         )}
 
-        {/* TAB 4: PARAMETRES */}
+        {/* TAB 5: PARAMETRES & LIVRAISON */}
         {tab === "parametres" && (
-          <div className="card-box" style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 620 }}>
+          <div className="card-box" style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 680 }}>
             <label>
               <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Nom de la boutique</div>
-              <input className="input" defaultValue={shop.name} onBlur={(e) => handlePatchShop({ name: e.target.value })} />
+              <input className="input" defaultValue={shop.name} key={`name-${shop.id}`} onBlur={(e) => handlePatchShop({ name: e.target.value })} />
             </label>
 
             <label>
               <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Description / Bio</div>
-              <textarea className="textarea" rows={2} defaultValue={shop.bio} onBlur={(e) => handlePatchShop({ bio: e.target.value })} />
+              <textarea className="textarea" rows={2} defaultValue={shop.bio} key={`bio-${shop.id}`} onBlur={(e) => handlePatchShop({ bio: e.target.value })} />
             </label>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
@@ -558,20 +787,63 @@ export function DashboardPage() {
               </label>
               <label>
                 <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Numéro WhatsApp ou @handle</div>
-                <input className="input" defaultValue={shop.contact_handle} onBlur={(e) => handlePatchShop({ contact_handle: e.target.value })} />
+                <input className="input" defaultValue={shop.contact_handle} key={`handle-${shop.id}`} onBlur={(e) => handlePatchShop({ contact_handle: e.target.value })} />
               </label>
             </div>
 
-            <div style={{ paddingTop: 10, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 10 }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+            {/* Delivery config */}
+            <div style={{ paddingTop: 12, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 10 }}>
+              <h3 style={{ margin: 0, fontSize: 15 }}>Modes de livraison & frais</h3>
+              <label>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Zone remise en main propre (gratuit)</div>
                 <input
-                  type="checkbox"
-                  checked={shop.isPublic !== false}
-                  onChange={(e) => handlePatchShop({ isPublic: e.target.checked })}
+                  className="input"
+                  defaultValue={shop.hand_delivery_zone || "Île-de-France (IDF)"}
+                  key={`zone-${shop.id}`}
+                  onBlur={(e) => handlePatchShop({ hand_delivery_zone: e.target.value })}
                 />
-                <span><strong>Boutique publiée</strong> (visible par vos clients via le lien /s/{shop.slug})</span>
               </label>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10 }}>
+                <label>
+                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Mondial Relay (€)</div>
+                  <input
+                    className="input"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    defaultValue={shop.mondial_relay_fee ?? 3.99}
+                    key={`mr-${shop.id}`}
+                    onBlur={(e) => handlePatchShop({ mondial_relay_fee: Number(e.target.value) })}
+                  />
+                </label>
+                <label>
+                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Colissimo (€)</div>
+                  <input
+                    className="input"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    defaultValue={shop.colissimo_fee ?? 6.9}
+                    key={`col-${shop.id}`}
+                    onBlur={(e) => handlePatchShop({ colissimo_fee: Number(e.target.value) })}
+                  />
+                </label>
+                <label>
+                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Livraison offerte dès (€)</div>
+                  <input
+                    className="input"
+                    type="number"
+                    min="0"
+                    defaultValue={shop.free_shipping_at}
+                    key={`free-${shop.id}`}
+                    onBlur={(e) => handlePatchShop({ free_shipping_at: Number(e.target.value) })}
+                  />
+                </label>
+              </div>
+            </div>
 
+            {/* Discreet inventory & promos */}
+            <div style={{ paddingTop: 12, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 10 }}>
               <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
                 <input
                   type="checkbox"
@@ -583,13 +855,14 @@ export function DashboardPage() {
 
               {shop.inventory_enabled && (
                 <label style={{ maxWidth: 260 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Seuil d'alerte « Plus que X restants »</div>
+                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Seuil « Plus que X restants »</div>
                   <input
                     className="input"
                     type="number"
                     min="1"
                     max="50"
                     defaultValue={shop.low_stock_threshold}
+                    key={`thr-${shop.id}`}
                     onBlur={(e) => handlePatchShop({ low_stock_threshold: Math.max(1, Number(e.target.value)) })}
                   />
                 </label>
@@ -602,28 +875,58 @@ export function DashboardPage() {
                     checked={shop.show_nutrition}
                     onChange={(e) => handlePatchShop({ show_nutrition: e.target.checked })}
                   />
-                  <span>Afficher les valeurs nutritionnelles sur les fiches produits (désactivé par défaut)</span>
+                  <span>Afficher les valeurs nutritionnelles sur les fiches produits</span>
                 </label>
               )}
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, paddingTop: 12, borderTop: "1px solid var(--border)" }}>
               <label>
                 <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Code promo</div>
-                <input className="input" defaultValue={shop.promo_code} onBlur={(e) => handlePatchShop({ promo_code: e.target.value })} />
+                <input className="input" defaultValue={shop.promo_code} key={`pc-${shop.id}`} onBlur={(e) => handlePatchShop({ promo_code: e.target.value })} />
               </label>
               <label>
                 <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Remise (%)</div>
-                <input className="input" type="number" min="0" max="90" defaultValue={shop.promo_pct} onBlur={(e) => handlePatchShop({ promo_pct: Number(e.target.value) })} />
-              </label>
-              <label>
-                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Livraison offerte dès (€)</div>
-                <input className="input" type="number" min="0" defaultValue={shop.free_shipping_at} onBlur={(e) => handlePatchShop({ free_shipping_at: Number(e.target.value) })} />
+                <input className="input" type="number" min="0" max="90" defaultValue={shop.promo_pct} key={`pp-${shop.id}`} onBlur={(e) => handlePatchShop({ promo_pct: Number(e.target.value) })} />
               </label>
             </div>
           </div>
         )}
       </main>
+
+      {/* Publish Free Trial Modal */}
+      {showPublishModal && (
+        <div className="sf-modal-backdrop" onClick={() => setShowPublishModal(false)}>
+          <div className="sf-modal" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", color: "var(--accent)" }}>
+              Essai gratuit 14 jours · Sans carte bancaire
+            </div>
+            <h2 style={{ fontFamily: "var(--font-serif)", fontSize: 26, margin: "6px 0 8px" }}>
+              Publier votre boutique en ligne
+            </h2>
+            <p style={{ margin: "0 0 16px", fontSize: 14, color: "var(--muted)", lineHeight: 1.5 }}>
+              Votre style ({shop.display_style}), vos couleurs, vos tarifs de livraison et vos {products.length} produits actuels seront sauvegardés sur votre vrai lien public.
+            </p>
+            <form onSubmit={handleConfirmPublish} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <label>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Nom de votre boutique</div>
+                <input className="input" required value={pubName} onChange={(e) => setPubName(e.target.value)} />
+              </label>
+              <label>
+                <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Votre numéro WhatsApp (ou @insta)</div>
+                <input className="input" required value={pubPhone} onChange={(e) => setPubPhone(e.target.value)} />
+              </label>
+              {error && <div style={{ color: "var(--danger)", fontSize: 13 }}>{error}</div>}
+              <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+                <button type="button" className="btn" onClick={() => setShowPublishModal(false)}>Annuler</button>
+                <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={publishing}>
+                  {publishing ? "Publication..." : "Activer mon essai 14j & publier →"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

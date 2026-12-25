@@ -13,13 +13,13 @@ import {
   type DocumentData,
   type UpdateData,
 } from "firebase/firestore";
-import { getDemoShop, getStarterProductsForNiche } from "./demoData";
+import { getDemoShop, getStarterProductsForNiche, merchantToPublicProduct } from "./demoData";
 import { auth, db, handleFirestoreError, OperationType } from "./firebase";
 import type {
+  DeliveryMethod,
   Niche,
   OrderRecord,
   ProductMerchant,
-  ProductPublic,
   PublicShopPayload,
   Shop,
 } from "./types";
@@ -34,7 +34,32 @@ function slugify(text: string): string {
   return clean.length >= 2 ? clean.slice(0, 50) : "ma-boutique";
 }
 
-function buildWhatsappUrl(shop: Shop, message: string): string {
+export function getDeliveryOptionLabel(
+  shop: Shop,
+  method: DeliveryMethod,
+  freeShippingUnlocked: boolean
+): { label: string; fee: number } {
+  if (method === "hand_idf") {
+    return {
+      label: `Remise en main propre (${shop.hand_delivery_zone || "Île-de-France"})`,
+      fee: 0,
+    };
+  }
+  if (method === "colissimo") {
+    const base = Number(shop.colissimo_fee ?? 6.9);
+    return {
+      label: freeShippingUnlocked ? "Colissimo Domicile 48h (Livraison offerte)" : `Colissimo Domicile 48h (+${base.toFixed(2)} €)`,
+      fee: freeShippingUnlocked ? 0 : base,
+    };
+  }
+  const base = Number(shop.mondial_relay_fee ?? 3.99);
+  return {
+    label: freeShippingUnlocked ? "Mondial Relay (Livraison offerte)" : `Mondial Relay (+${base.toFixed(2)} €)`,
+    fee: freeShippingUnlocked ? 0 : base,
+  };
+}
+
+export function buildWhatsappUrl(shop: Shop, message: string): string {
   if (shop.channel === "instagram") {
     const handle = (shop.contact_handle || "").replace(/^@/, "").trim();
     return `https://ig.me/m/${encodeURIComponent(handle)}`;
@@ -43,15 +68,35 @@ function buildWhatsappUrl(shop: Shop, message: string): string {
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
-function formatOrderMessage(
-  shop: Shop,
-  items: Array<{ name: string; variant: string; qty: number; line_total: number }>,
-  promoCode: string,
-  discount: number,
-  total: number,
-  customerName: string,
-  note: string
-): string {
+export function formatOrderMessage(params: {
+  shop: Shop;
+  items: Array<{ name: string; variant: string; qty: number; line_total: number }>;
+  promoCode: string;
+  discount: number;
+  deliveryLabel: string;
+  shippingFee: number;
+  total: number;
+  firstName: string;
+  lastName: string;
+  postalCode: string;
+  contact: string;
+  note: string;
+}): string {
+  const {
+    shop,
+    items,
+    promoCode,
+    discount,
+    deliveryLabel,
+    shippingFee,
+    total,
+    firstName,
+    lastName,
+    postalCode,
+    contact,
+    note,
+  } = params;
+  const fullName = [firstName.trim(), lastName.trim()].filter(Boolean).join(" ");
   const lines = [`Bonjour ${shop.name}, voici ma commande :`];
   for (const it of items) {
     const v = it.variant ? ` (${it.variant})` : "";
@@ -60,13 +105,20 @@ function formatOrderMessage(
   if (discount > 0 && promoCode) {
     lines.push(`Code promo ${promoCode} : -${discount.toFixed(2)} €`);
   }
+  lines.push(`Livraison : ${deliveryLabel}${shippingFee > 0 ? "" : " — Gratuit"}`);
   lines.push(`Total estimé : ${total.toFixed(2)} €`);
-  if (customerName.trim()) lines.push(`Nom : ${customerName.trim()}`);
+  if (fullName || postalCode.trim()) {
+    lines.push(`Client : ${fullName || "Non précisé"}${postalCode.trim() ? ` (CP : ${postalCode.trim()})` : ""}`);
+  }
+  if (contact.trim()) lines.push(`Contact : ${contact.trim()}`);
   if (note.trim()) lines.push(`Précision : ${note.trim()}`);
   return lines.join("\n");
 }
 
 function mapDocToShop(id: string, d: DocumentData): Shop {
+  const createdMs = d.createdAt?.toMillis?.() ?? Date.now();
+  const elapsedDays = Math.floor((Date.now() - createdMs) / (1000 * 60 * 60 * 24));
+  const trialDaysLeft = Math.max(0, 14 - elapsedDays);
   return {
     id,
     ownerId: d.ownerId,
@@ -84,8 +136,12 @@ function mapDocToShop(id: string, d: DocumentData): Shop {
     low_stock_threshold: Number(d.lowStockThreshold ?? 3),
     promo_code: d.promoCode || "",
     promo_pct: Number(d.promoPct ?? 0),
-    free_shipping_at: Number(d.freeShippingAt ?? 0),
+    free_shipping_at: Number(d.freeShippingAt ?? 150),
+    mondial_relay_fee: Number(d.mondialRelayFee ?? 3.99),
+    colissimo_fee: Number(d.colissimoFee ?? 6.9),
+    hand_delivery_zone: d.handDeliveryZone || "Île-de-France (IDF)",
     show_nutrition: Boolean(d.showNutrition),
+    trial_days_left: trialDaysLeft,
   };
 }
 
@@ -104,28 +160,6 @@ function mapDocToMerchantProduct(id: string, d: DocumentData): ProductMerchant {
     image_url: d.imageUrl || "",
     position: Number(d.position ?? 0),
     metadata_json: d.metadata || {},
-  };
-}
-
-function toPublicProduct(p: ProductMerchant, shop: Shop): ProductPublic {
-  const soldOut = !p.available || (shop.inventory_enabled && p.stock <= 0);
-  const lowStockRemaining =
-    shop.inventory_enabled && !soldOut && p.stock <= shop.low_stock_threshold ? p.stock : null;
-  return {
-    id: p.id,
-    name: p.name,
-    brand_or_tag: p.brand_or_tag,
-    family: p.family,
-    short_description: p.short_description,
-    price: p.price,
-    unit_label: p.unit_label,
-    price_per_100ml: p.price_per_100ml,
-    available: !soldOut,
-    low_stock_remaining: lowStockRemaining,
-    sold_out: soldOut,
-    image_url: p.image_url,
-    position: p.position,
-    metadata_json: p.metadata_json,
   };
 }
 
@@ -154,7 +188,6 @@ async function compressImageToDataUrl(file: File): Promise<string> {
 }
 
 export const api = {
-  // Find the signed-in merchant's shop
   async getMyShop(): Promise<Shop | null> {
     const user = auth.currentUser;
     if (!user) return null;
@@ -169,18 +202,28 @@ export const api = {
     }
   },
 
-  // Create a new shop for the signed-in merchant (+ seed starter products)
-  async createMyShop(input: { name: string; niche: Niche; contact_handle: string }): Promise<Shop> {
+  async createMyShop(input: {
+    name: string;
+    niche: Niche;
+    contact_handle: string;
+    presetShop?: Shop;
+    presetProducts?: ProductMerchant[];
+  }): Promise<Shop> {
     const user = auth.currentUser;
     if (!user) throw new Error("Connexion Google requise.");
     const base = slugify(input.name);
     let slug = base;
     for (let i = 2; i <= 15; i++) {
-      const existing = await getDoc(doc(db, "shops", slug));
-      if (!existing.exists()) break;
+      try {
+        const existing = await getDoc(doc(db, "shops", slug));
+        if (!existing.exists()) break;
+      } catch {
+        // Slug exists as another merchant's private shop -> try next suffix
+      }
       slug = `${base}-${i}`;
     }
 
+    const ps = input.presetShop;
     const payload = {
       ownerId: user.uid,
       slug,
@@ -188,28 +231,31 @@ export const api = {
       name: input.name.trim().slice(0, 120),
       niche: input.niche,
       bio:
-        input.niche === "parfum"
+        ps?.bio ||
+        (input.niche === "parfum"
           ? "Parfums de niche & décants disponibles sur commande WhatsApp."
-          : "Pâtisserie artisanale & plateaux traiteur faits minute sur commande.",
-      channel: "whatsapp",
-      contactHandle: (input.contact_handle || "+33612345678").trim().slice(0, 80),
-      displayStyle: input.niche === "parfum" ? "minimal" : "editorial",
-      palette: input.niche === "parfum" ? "ambre" : "terracotta",
-      customAccent: "",
-      inventoryEnabled: input.niche === "parfum",
-      lowStockThreshold: 3,
-      promoCode: "",
-      promoPct: 0,
-      freeShippingAt: 0,
-      showNutrition: false,
+          : "Pâtisserie artisanale & plateaux traiteur faits minute sur commande."),
+      channel: ps?.channel || "whatsapp",
+      contactHandle: (input.contact_handle || ps?.contact_handle || "+33612345678").trim().slice(0, 80),
+      displayStyle: ps?.display_style || (input.niche === "parfum" ? "minimal" : "editorial"),
+      palette: ps?.palette || (input.niche === "parfum" ? "ambre" : "terracotta"),
+      customAccent: ps?.custom_accent || "",
+      inventoryEnabled: ps?.inventory_enabled ?? (input.niche === "parfum"),
+      lowStockThreshold: ps?.low_stock_threshold ?? 3,
+      promoCode: ps?.promo_code ?? "",
+      promoPct: ps?.promo_pct ?? 0,
+      freeShippingAt: ps?.free_shipping_at ?? (input.niche === "parfum" ? 180 : 80),
+      mondialRelayFee: ps?.mondial_relay_fee ?? 3.99,
+      colissimoFee: ps?.colissimo_fee ?? 6.9,
+      handDeliveryZone: ps?.hand_delivery_zone || "Île-de-France (IDF)",
+      showNutrition: ps?.show_nutrition ?? false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
 
     try {
       await setDoc(doc(db, "shops", slug), payload);
-      // Seed 4 starter products with studio photos so the merchant starts with a live-ready catalog
-      const starters = getStarterProductsForNiche(input.niche);
+      const starters = input.presetProducts?.length ? input.presetProducts : getStarterProductsForNiche(input.niche);
       for (const s of starters) {
         await addDoc(collection(db, "shops", slug, "products"), {
           ownerId: user.uid,
@@ -220,8 +266,8 @@ export const api = {
           price: s.price,
           unitLabel: s.unit_label,
           pricePer100ml: s.price_per_100ml ?? null,
-          stock: 6,
-          available: true,
+          stock: s.stock ?? 6,
+          available: s.available !== false,
           imageUrl: s.image_url,
           position: s.position,
           metadata: s.metadata_json || {},
@@ -249,6 +295,9 @@ export const api = {
     if (patch.promo_code !== undefined) updateData.promoCode = patch.promo_code.trim().slice(0, 40);
     if (patch.promo_pct !== undefined) updateData.promoPct = Math.max(0, Math.min(90, patch.promo_pct));
     if (patch.free_shipping_at !== undefined) updateData.freeShippingAt = Math.max(0, patch.free_shipping_at);
+    if (patch.mondial_relay_fee !== undefined) updateData.mondialRelayFee = Math.max(0, Math.min(100, patch.mondial_relay_fee));
+    if (patch.colissimo_fee !== undefined) updateData.colissimoFee = Math.max(0, Math.min(100, patch.colissimo_fee));
+    if (patch.hand_delivery_zone !== undefined) updateData.handDeliveryZone = patch.hand_delivery_zone.slice(0, 120);
     if (patch.show_nutrition !== undefined) updateData.showNutrition = patch.show_nutrition;
     if (patch.isPublic !== undefined) updateData.isPublic = patch.isPublic;
 
@@ -328,6 +377,10 @@ export const api = {
     return this.updateProduct(slug, productId, { image_url: dataUrl });
   },
 
+  async compressLocalImage(file: File): Promise<string> {
+    return compressImageToDataUrl(file);
+  },
+
   async deleteProduct(slug: string, productId: string): Promise<void> {
     try {
       await deleteDoc(doc(db, "shops", slug, "products", productId));
@@ -351,7 +404,10 @@ export const api = {
         return {
           id: d.id,
           customer_name: data.customerName || "",
+          customer_postal_code: data.customerPostalCode || "",
           customer_contact: data.customerContact || "",
+          delivery_method: data.deliveryMethod || "hand_idf",
+          shipping_fee: Number(data.shippingFee ?? 0),
           note: data.note || "",
           items_json: data.items || [],
           promo_code: data.promoCode || "",
@@ -378,7 +434,6 @@ export const api = {
       const ref = doc(db, "shops", shop.slug, "orders", order.id);
       await updateDoc(ref, { status: newStatus });
 
-      // Adjust stock automatically when inventory is enabled
       if (shop.inventory_enabled && order.status !== newStatus) {
         for (const it of order.items_json) {
           const prod = products.find((p) => p.id === it.product_id);
@@ -396,7 +451,6 @@ export const api = {
     }
   },
 
-  // Public storefront lookup: checks Firestore first, then falls back to built-in demo storefronts
   async getPublicShop(slug: string): Promise<PublicShopPayload> {
     const clean = slug.trim().toLowerCase();
     try {
@@ -407,11 +461,10 @@ export const api = {
         const products = prodSnap.docs
           .map((d) => mapDocToMerchantProduct(d.id, d.data()))
           .sort((a, b) => a.position - b.position)
-          .map((p) => toPublicProduct(p, shop));
+          .map((p) => merchantToPublicProduct(p, shop));
         return { shop, products };
       }
     } catch (err) {
-      // If demo slug exists locally, allow graceful demo fallback
       const demo = getDemoShop(clean);
       if (demo) return demo;
       handleFirestoreError(err, OperationType.GET, `shops/${clean}`);
@@ -422,13 +475,14 @@ export const api = {
     throw new Error("Boutique introuvable.");
   },
 
-  // Public checkout: immediately builds WhatsApp/DM link (no login required for buyer),
-  // and logs the order into Firestore if the user is signed in on a real Firestore shop.
   async createPublicOrder(
     shop: Shop,
     payload: {
-      customer_name: string;
+      customer_first_name: string;
+      customer_last_name: string;
+      customer_postal_code: string;
       customer_contact: string;
+      delivery_method: DeliveryMethod;
       note: string;
       promo_code: string;
       items: Array<{ product_id: string; name: string; variant: string; qty: number; unit_price: number }>;
@@ -444,16 +498,26 @@ export const api = {
       payload.promo_code.trim().toUpperCase() === shop.promo_code.trim().toUpperCase() &&
       shop.promo_pct > 0;
     const discount = promoValid ? +(subtotal * (shop.promo_pct / 100)).toFixed(2) : 0;
-    const total = Math.max(0, +(subtotal - discount).toFixed(2));
-    const msg = formatOrderMessage(
+    const afterDiscount = Math.max(0, +(subtotal - discount).toFixed(2));
+    const freeShipUnlocked = shop.free_shipping_at > 0 && afterDiscount >= shop.free_shipping_at;
+    const delivery = getDeliveryOptionLabel(shop, payload.delivery_method, freeShipUnlocked);
+    const total = +(afterDiscount + delivery.fee).toFixed(2);
+    const fullName = [payload.customer_first_name.trim(), payload.customer_last_name.trim()].filter(Boolean).join(" ");
+
+    const msg = formatOrderMessage({
       shop,
-      enriched,
-      promoValid ? shop.promo_code : "",
+      items: enriched,
+      promoCode: promoValid ? shop.promo_code : "",
       discount,
+      deliveryLabel: delivery.label,
+      shippingFee: delivery.fee,
       total,
-      payload.customer_name,
-      payload.note
-    );
+      firstName: payload.customer_first_name,
+      lastName: payload.customer_last_name,
+      postalCode: payload.customer_postal_code,
+      contact: payload.customer_contact,
+      note: payload.note,
+    });
 
     let orderId = `WA-${Math.floor(1000 + Math.random() * 9000)}`;
     const user = auth.currentUser;
@@ -462,8 +526,11 @@ export const api = {
         const ref = await addDoc(collection(db, "shops", shop.slug, "orders"), {
           shopOwnerId: shop.ownerId,
           customerId: user.uid,
-          customerName: payload.customer_name.trim().slice(0, 120),
+          customerName: fullName.slice(0, 120),
+          customerPostalCode: payload.customer_postal_code.trim().slice(0, 20),
           customerContact: payload.customer_contact.trim().slice(0, 120),
+          deliveryMethod: payload.delivery_method,
+          shippingFee: delivery.fee,
           note: payload.note.trim().slice(0, 500),
           items: enriched,
           promoCode: promoValid ? shop.promo_code : "",
@@ -475,14 +542,20 @@ export const api = {
         });
         orderId = ref.id.slice(0, 6).toUpperCase();
       } catch {
-        // Non-blocking: still let buyer send WhatsApp message
+        // Non-blocking: buyer still gets their WhatsApp checkout message
       }
     }
 
     return {
       id: orderId,
-      customer_name: payload.customer_name,
+      customer_first_name: payload.customer_first_name,
+      customer_last_name: payload.customer_last_name,
+      customer_name: fullName,
+      customer_postal_code: payload.customer_postal_code,
       customer_contact: payload.customer_contact,
+      delivery_method: payload.delivery_method,
+      delivery_label: delivery.label,
+      shipping_fee: delivery.fee,
       note: payload.note,
       items_json: enriched,
       promo_code: promoValid ? shop.promo_code : "",
