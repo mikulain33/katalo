@@ -1,0 +1,183 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection /shops/{shopSlug}: ownerId (string, immutable), slug (string == shopSlug, immutable), isPublic (bool),
+//   name (string <= 120), niche ('parfum'|'patisserie'), bio (string <= 500), channel ('whatsapp'|'instagram'),
+//   contactHandle (string <= 80), displayStyle (enum), palette (enum), customAccent (string <= 16),
+//   inventoryEnabled (bool), lowStockThreshold (number 1..100), promoCode (string <= 40), promoPct (number 0..90),
+//   freeShippingAt (number >= 0), showNutrition (bool), createdAt (server timestamp, immutable), updatedAt (server timestamp).
+// - Subcollection /shops/{shopSlug}/products/{productId}: ownerId (string, immutable), name (string <= 160),
+//   brandOrTag (string <= 120), family (string <= 80), shortDescription (string <= 1000), price (number >= 0),
+//   unitLabel (string <= 60), pricePer100ml (optional number >= 0), stock (number 0..100000), available (bool),
+//   imageUrl (string <= 400000), position (number), metadata (optional map with allowlisted keys), createdAt (server timestamp, immutable).
+// - Subcollection /shops/{shopSlug}/orders/{orderId}: shopOwnerId (string, immutable), customerId (string, immutable),
+//   customerName (string <= 120), customerContact (string <= 120), note (string <= 500), items (list 1..50),
+//   promoCode (string <= 40), discountAmount (number >= 0), totalAmount (number >= 0), status ('pending'|'confirmed'|'cancelled'),
+//   whatsappMessage (string <= 2000), createdAt (server timestamp, immutable).
+//
+// Access Matrix:
+// - /shops/{shopSlug}:
+//   - get: public only if resource.data.isPublic == true, OR authenticated owner (preventing access to unpublished shops).
+//   - list: authenticated owner ONLY (resource.data.ownerId == request.auth.uid) — prevents scraping all shops.
+//   - create/update/delete: authenticated owner only, with server timestamp and immutable field enforcement.
+// - /shops/{shopSlug}/products/{productId}:
+//   - get/list: readable only if parent shop has isPublic == true OR caller is the product owner.
+//   - create/update/delete: parent shop owner only, with strict schema & allowlisted metadata keys.
+// - /shops/{shopSlug}/orders/{orderId}:
+//   - get/list/update/delete: shop owner only (PII strictly private; update restricted to status field).
+//   - create: authenticated user only, status == 'pending', shopOwnerId matching parent shop, server timestamp enforced.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isShopPublic(shopSlug) {
+      return exists(/databases/$(database)/documents/shops/$(shopSlug))
+        && get(/databases/$(database)/documents/shops/$(shopSlug)).data.isPublic == true;
+    }
+
+    function isValidShop(data, shopSlug) {
+      return data.keys().hasAll([
+          'ownerId', 'slug', 'isPublic', 'name', 'niche', 'bio', 'channel', 'contactHandle',
+          'displayStyle', 'palette', 'customAccent', 'inventoryEnabled',
+          'lowStockThreshold', 'promoCode', 'promoPct', 'freeShippingAt',
+          'showNutrition', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'slug', 'isPublic', 'name', 'niche', 'bio', 'channel', 'contactHandle',
+          'displayStyle', 'palette', 'customAccent', 'inventoryEnabled',
+          'lowStockThreshold', 'promoCode', 'promoPct', 'freeShippingAt',
+          'showNutrition', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.slug is string && data.slug == shopSlug && data.slug.matches('^[a-z0-9][a-z0-9-]{1,62}$')
+        && data.isPublic is bool
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.niche in ['parfum', 'patisserie']
+        && data.bio is string && data.bio.size() <= 500
+        && data.channel in ['whatsapp', 'instagram']
+        && data.contactHandle is string && data.contactHandle.size() <= 80
+        && data.displayStyle in ['minimal', 'index', 'editorial', 'galerie', 'rayons', 'legacy_rails', 'legacy_grid']
+        && data.palette in ['ambre', 'emeraude', 'terracotta', 'bordeaux', 'cobalt', 'prune']
+        && data.customAccent is string && data.customAccent.size() <= 16
+        && data.inventoryEnabled is bool
+        && data.lowStockThreshold is number && data.lowStockThreshold >= 1 && data.lowStockThreshold <= 100
+        && data.promoCode is string && data.promoCode.size() <= 40
+        && data.promoPct is number && data.promoPct >= 0 && data.promoPct <= 90
+        && data.freeShippingAt is number && data.freeShippingAt >= 0 && data.freeShippingAt <= 100000
+        && data.showNutrition is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'brandOrTag', 'family', 'shortDescription',
+          'price', 'unitLabel', 'stock', 'available', 'imageUrl', 'position', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'brandOrTag', 'family', 'shortDescription',
+          'price', 'unitLabel', 'pricePer100ml', 'stock', 'available',
+          'imageUrl', 'position', 'metadata', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.brandOrTag is string && data.brandOrTag.size() <= 120
+        && data.family is string && data.family.size() <= 80
+        && data.shortDescription is string && data.shortDescription.size() <= 1000
+        && data.price is number && data.price >= 0 && data.price <= 100000
+        && data.unitLabel is string && data.unitLabel.size() <= 60
+        && (!('pricePer100ml' in data) || data.pricePer100ml == null || (data.pricePer100ml is number && data.pricePer100ml >= 0 && data.pricePer100ml <= 100000))
+        && data.stock is number && data.stock >= 0 && data.stock <= 100000
+        && data.available is bool
+        && data.imageUrl is string && data.imageUrl.size() <= 400000
+        && data.position is number && data.position >= 0 && data.position <= 10000
+        && (!('metadata' in data) || (data.metadata is map && data.metadata.keys().hasOnly(['decant_price', 'accords', 'notes', 'batches', 'allergens', 'nutrition'])))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'shopOwnerId', 'customerId', 'customerName', 'customerContact', 'note',
+          'items', 'promoCode', 'discountAmount', 'totalAmount', 'status',
+          'whatsappMessage', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'shopOwnerId', 'customerId', 'customerName', 'customerContact', 'note',
+          'items', 'promoCode', 'discountAmount', 'totalAmount', 'status',
+          'whatsappMessage', 'createdAt'
+        ])
+        && data.shopOwnerId is string && data.shopOwnerId.size() >= 1 && data.shopOwnerId.size() <= 128
+        && data.customerId is string && data.customerId.size() >= 1 && data.customerId.size() <= 128
+        && data.customerName is string && data.customerName.size() <= 120
+        && data.customerContact is string && data.customerContact.size() <= 120
+        && data.note is string && data.note.size() <= 500
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 50
+        && data.promoCode is string && data.promoCode.size() <= 40
+        && data.discountAmount is number && data.discountAmount >= 0 && data.discountAmount <= 100000
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 1000000
+        && data.status in ['pending', 'confirmed', 'cancelled']
+        && data.whatsappMessage is string && data.whatsappMessage.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    match /shops/{shopSlug} {
+      allow get: if resource.data.isPublic == true
+        || (isAuthenticated() && resource.data.ownerId == request.auth.uid);
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && isValidShop(request.resource.data, shopSlug);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'slug', 'createdAt'])
+        && request.resource.data.updatedAt == request.time
+        && isValidShop(request.resource.data, shopSlug);
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+
+      match /products/{productId} {
+        allow get, list: if isShopPublic(shopSlug)
+          || (isAuthenticated() && resource.data.ownerId == request.auth.uid);
+        allow create: if isAuthenticated()
+          && exists(/databases/$(database)/documents/shops/$(shopSlug))
+          && get(/databases/$(database)/documents/shops/$(shopSlug)).data.ownerId == request.auth.uid
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && isValidProduct(request.resource.data);
+        allow update: if isAuthenticated()
+          && resource.data.ownerId == request.auth.uid
+          && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+          && isValidProduct(request.resource.data);
+        allow delete: if isAuthenticated()
+          && resource.data.ownerId == request.auth.uid;
+      }
+
+      match /orders/{orderId} {
+        allow get, list: if isAuthenticated()
+          && resource.data.shopOwnerId == request.auth.uid;
+        allow create: if isAuthenticated()
+          && request.resource.data.customerId == request.auth.uid
+          && request.resource.data.status == 'pending'
+          && request.resource.data.createdAt == request.time
+          && exists(/databases/$(database)/documents/shops/$(shopSlug))
+          && request.resource.data.shopOwnerId == get(/databases/$(database)/documents/shops/$(shopSlug)).data.ownerId
+          && isValidOrder(request.resource.data);
+        allow update: if isAuthenticated()
+          && resource.data.shopOwnerId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && isValidOrder(request.resource.data);
+        allow delete: if isAuthenticated()
+          && resource.data.shopOwnerId == request.auth.uid;
+      }
+    }
+  }
+}

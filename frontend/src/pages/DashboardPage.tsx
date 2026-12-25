@@ -1,19 +1,30 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, getToken, setToken } from "../api";
+import { onAuthStateChanged, type User } from "firebase/auth";
+import { api } from "../api";
+import { auth, signOutMerchant } from "../firebase";
 import { DISPLAY_STYLES, PALETTES } from "../types";
-import type { DisplayStyle, OrderRecord, PaletteKey, ProductMerchant, Shop } from "../types";
+import type { DisplayStyle, Niche, OrderRecord, PaletteKey, ProductMerchant, Shop } from "../types";
 
 type Tab = "catalogue" | "apparence" | "commandes" | "parametres";
 
 export function DashboardPage() {
   const navigate = useNavigate();
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
   const [tab, setTab] = useState<Tab>("catalogue");
   const [shop, setShop] = useState<Shop | null>(null);
+  const [loadingShop, setLoadingShop] = useState(true);
   const [products, setProducts] = useState<ProductMerchant[]>([]);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+
+  // First-time shop creation form
+  const [createName, setCreateName] = useState("");
+  const [createNiche, setCreateNiche] = useState<Niche>("parfum");
+  const [createPhone, setCreatePhone] = useState("+33612345678");
+  const [creatingShop, setCreatingShop] = useState(false);
 
   // New product form
   const [newName, setNewName] = useState("");
@@ -30,30 +41,63 @@ export function DashboardPage() {
   };
 
   useEffect(() => {
-    if (!getToken()) {
-      navigate("/login");
-      return;
-    }
-    Promise.all([api.getMyShop(), api.listProducts(), api.listOrders()])
-      .then(([s, p, o]) => {
-        setShop(s);
-        setProducts(p);
-        setOrders(o);
-        if (s.niche === "patisserie") {
-          setNewPrice("24");
-          setNewUnit("Boîte de 6");
-        }
-      })
-      .catch(() => {
-        setToken(null);
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      setUser(u);
+      setAuthReady(true);
+      if (!u) {
         navigate("/login");
-      });
+        return;
+      }
+      setLoadingShop(true);
+      try {
+        const s = await api.getMyShop();
+        setShop(s);
+        if (s) {
+          const [p, o] = await Promise.all([api.listProducts(s.slug), api.listOrders(s)]);
+          setProducts(p);
+          setOrders(o);
+          if (s.niche === "patisserie") {
+            setNewPrice("24");
+            setNewUnit("Boîte de 6");
+          }
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Erreur de chargement");
+      } finally {
+        setLoadingShop(false);
+      }
+    });
+    return () => unsub();
   }, [navigate]);
 
+  const handleCreateShop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createName.trim()) return;
+    setError("");
+    setCreatingShop(true);
+    try {
+      const created = await api.createMyShop({
+        name: createName.trim(),
+        niche: createNiche,
+        contact_handle: createPhone.trim(),
+      });
+      setShop(created);
+      const p = await api.listProducts(created.slug);
+      setProducts(p);
+      setOrders([]);
+      flash("Boutique créée et en ligne !");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erreur création boutique");
+    } finally {
+      setCreatingShop(false);
+    }
+  };
+
   const handlePatchShop = async (patch: Partial<Shop>, msg = "Réglages enregistrés") => {
+    if (!shop) return;
     setError("");
     try {
-      const updated = await api.updateMyShop(patch);
+      const updated = await api.updateMyShop(shop.slug, patch);
       setShop(updated);
       flash(msg);
     } catch (e) {
@@ -63,18 +107,19 @@ export function DashboardPage() {
 
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    if (!shop || !newName.trim()) return;
     setError("");
     try {
-      const created = await api.createProduct({
+      const created = await api.createProduct(shop.slug, {
         name: newName.trim(),
         brand_or_tag: newBrand.trim(),
-        family: newFamily.trim() || (shop?.niche === "parfum" ? "Ambré" : "Biscuits"),
+        family: newFamily.trim() || (shop.niche === "parfum" ? "Ambré" : "Biscuits"),
         price: Number(newPrice) || 0,
         unit_label: newUnit.trim() || "Unité",
         stock: Number(newStock) || 0,
         short_description: newDesc.trim(),
         available: true,
+        position: products.length + 1,
       });
       setProducts((prev) => [...prev, created]);
       setNewName("");
@@ -86,20 +131,21 @@ export function DashboardPage() {
     }
   };
 
-  const handleUpdateProduct = async (id: number, patch: Partial<ProductMerchant>) => {
+  const handleUpdateProduct = async (id: string, patch: Partial<ProductMerchant>) => {
+    if (!shop) return;
     try {
-      const updated = await api.updateProduct(id, patch);
+      const updated = await api.updateProduct(shop.slug, id, patch);
       setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erreur mise à jour");
     }
   };
 
-  const handleUploadImage = async (id: number, file: File | undefined) => {
-    if (!file) return;
+  const handleUploadImage = async (id: string, file: File | undefined) => {
+    if (!shop || !file) return;
     setError("");
     try {
-      const updated = await api.uploadProductImage(id, file);
+      const updated = await api.uploadProductImage(shop.slug, id, file);
       setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
       flash("Photo mise à jour");
     } catch (e) {
@@ -107,9 +153,10 @@ export function DashboardPage() {
     }
   };
 
-  const handleDeleteProduct = async (id: number) => {
+  const handleDeleteProduct = async (id: string) => {
+    if (!shop) return;
     try {
-      await api.deleteProduct(id);
+      await api.deleteProduct(shop.slug, id);
       setProducts((prev) => prev.filter((p) => p.id !== id));
       flash("Produit supprimé");
     } catch (e) {
@@ -117,12 +164,12 @@ export function DashboardPage() {
     }
   };
 
-  const handleOrderStatus = async (orderId: number, status: "pending" | "confirmed" | "cancelled") => {
+  const handleOrderStatus = async (order: OrderRecord, status: "pending" | "confirmed" | "cancelled") => {
+    if (!shop) return;
     try {
-      const updated = await api.updateOrderStatus(orderId, status);
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
-      // Refresh products because confirming/cancelling adjusts stock when inventory is enabled
-      const refreshedProducts = await api.listProducts();
+      const updated = await api.updateOrderStatus(shop, order, status, products);
+      setOrders((prev) => prev.map((o) => (o.id === order.id ? updated : o)));
+      const refreshedProducts = await api.listProducts(shop.slug);
       setProducts(refreshedProducts);
       flash(status === "confirmed" ? "Commande confirmée (stock ajusté)" : "Statut mis à jour");
     } catch (e) {
@@ -130,8 +177,51 @@ export function DashboardPage() {
     }
   };
 
-  if (!shop) {
+  if (!authReady || loadingShop) {
     return <div style={{ padding: 48, textAlign: "center", color: "var(--muted)" }}>Chargement du tableau de bord...</div>;
+  }
+
+  // First-time merchant onboarding
+  if (!shop) {
+    return (
+      <div style={{ maxWidth: 480, margin: "60px auto", padding: "0 20px" }}>
+        <div className="card-box">
+          <div style={{ fontSize: 12, color: "var(--accent)", fontWeight: 700, textTransform: "uppercase" }}>
+            Bienvenue {user?.displayName || ""}
+          </div>
+          <h2 style={{ margin: "6px 0 8px", fontFamily: "var(--font-serif)", fontSize: 28 }}>
+            Créez votre boutique Katalo
+          </h2>
+          <p style={{ margin: "0 0 18px", fontSize: 14, color: "var(--muted)" }}>
+            Nous pré-remplissons 4 produits exemples pour que votre lien WhatsApp soit prêt en 10 secondes.
+          </p>
+
+          <form onSubmit={handleCreateShop} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <input
+              className="input"
+              required
+              placeholder="Nom de votre boutique (ex: Maison Sillage)"
+              value={createName}
+              onChange={(e) => setCreateName(e.target.value)}
+            />
+            <select className="select" value={createNiche} onChange={(e) => setCreateNiche(e.target.value as Niche)}>
+              <option value="parfum">Parfumerie / Décants</option>
+              <option value="patisserie">Pâtisserie / Traiteur</option>
+            </select>
+            <input
+              className="input"
+              placeholder="Numéro WhatsApp (ex: +33612345678)"
+              value={createPhone}
+              onChange={(e) => setCreatePhone(e.target.value)}
+            />
+            {error && <div style={{ color: "var(--danger)", fontSize: 13 }}>{error}</div>}
+            <button className="btn btn-primary" type="submit" disabled={creatingShop}>
+              {creatingShop ? "Création en cours..." : "Lancer ma boutique →"}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
   }
 
   const publicUrl = `${window.location.origin}/s/${shop.slug}`;
@@ -172,8 +262,8 @@ export function DashboardPage() {
           </button>
           <button
             className="btn btn-sm"
-            onClick={() => {
-              setToken(null);
+            onClick={async () => {
+              await signOutMerchant();
               navigate("/login");
             }}
           >
@@ -393,14 +483,14 @@ export function DashboardPage() {
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {orders.length === 0 ? (
               <div className="card-box" style={{ color: "var(--muted)", fontSize: 14 }}>
-                Aucune commande enregistrée pour l'instant. Ouvrez votre boutique publique et validez un panier pour voir les commandes apparaître ici.
+                Aucune commande enregistrée pour l'instant.
               </div>
             ) : (
               orders.map((o) => (
                 <div key={o.id} className="card-box" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
                     <div>
-                      <strong>Commande #{o.id}</strong> — {o.customer_name || "Client sans nom"}{" "}
+                      <strong>Commande #{o.id.slice(0, 6).toUpperCase()}</strong> — {o.customer_name || "Client sans nom"}{" "}
                       {o.customer_contact && <span style={{ color: "var(--muted)", fontSize: 13 }}>({o.customer_contact})</span>}
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -429,12 +519,12 @@ export function DashboardPage() {
 
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     {o.status !== "confirmed" && (
-                      <button className="btn btn-sm btn-primary" onClick={() => handleOrderStatus(o.id, "confirmed")}>
+                      <button className="btn btn-sm btn-primary" onClick={() => handleOrderStatus(o, "confirmed")}>
                         Confirmer (déduire le stock)
                       </button>
                     )}
                     {o.status !== "cancelled" && (
-                      <button className="btn btn-sm btn-danger" onClick={() => handleOrderStatus(o.id, "cancelled")}>
+                      <button className="btn btn-sm btn-danger" onClick={() => handleOrderStatus(o, "cancelled")}>
                         Annuler
                       </button>
                     )}
@@ -451,11 +541,6 @@ export function DashboardPage() {
             <label>
               <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Nom de la boutique</div>
               <input className="input" defaultValue={shop.name} onBlur={(e) => handlePatchShop({ name: e.target.value })} />
-            </label>
-
-            <label>
-              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Lien boutique (/s/...)</div>
-              <input className="input" defaultValue={shop.slug} onBlur={(e) => handlePatchShop({ slug: e.target.value })} />
             </label>
 
             <label>
@@ -478,6 +563,15 @@ export function DashboardPage() {
             </div>
 
             <div style={{ paddingTop: 10, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 10 }}>
+              <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={shop.isPublic !== false}
+                  onChange={(e) => handlePatchShop({ isPublic: e.target.checked })}
+                />
+                <span><strong>Boutique publiée</strong> (visible par vos clients via le lien /s/{shop.slug})</span>
+              </label>
+
               <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
                 <input
                   type="checkbox"

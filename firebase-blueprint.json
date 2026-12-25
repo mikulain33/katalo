@@ -1,0 +1,99 @@
+{
+  "entities": {
+    "Shop": {
+      "title": "Shop",
+      "description": "Storefront configuration owned by a signed-in merchant. Contains no private owner PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of the merchant owner", "maxLength": 128 },
+        "slug": { "type": "string", "description": "URL slug matching document ID", "maxLength": 64, "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
+        "isPublic": { "type": "boolean", "description": "Whether the storefront is publicly viewable by its exact slug" },
+        "name": { "type": "string", "description": "Storefront display name", "maxLength": 120 },
+        "niche": { "type": "string", "description": "parfum or patisserie", "maxLength": 32 },
+        "bio": { "type": "string", "description": "Short storefront tagline", "maxLength": 500 },
+        "channel": { "type": "string", "description": "whatsapp or instagram", "maxLength": 20 },
+        "contactHandle": { "type": "string", "description": "Public business WhatsApp phone or Instagram handle", "maxLength": 80 },
+        "displayStyle": { "type": "string", "description": "Storefront layout style", "maxLength": 32 },
+        "palette": { "type": "string", "description": "Storefront color palette", "maxLength": 32 },
+        "customAccent": { "type": "string", "description": "Optional hex accent override", "maxLength": 16 },
+        "inventoryEnabled": { "type": "boolean", "description": "Whether discreet stock tracking is enabled" },
+        "lowStockThreshold": { "type": "number", "description": "Threshold below which remaining stock is shown" },
+        "promoCode": { "type": "string", "description": "Optional promo code", "maxLength": 40 },
+        "promoPct": { "type": "number", "description": "Promo discount percentage (0-90)" },
+        "freeShippingAt": { "type": "number", "description": "Free shipping threshold in EUR" },
+        "showNutrition": { "type": "boolean", "description": "Optional nutrition display for pastry shops" },
+        "createdAt": { "type": "string", "description": "Firestore server timestamp" },
+        "updatedAt": { "type": "string", "description": "Firestore server timestamp" }
+      },
+      "required": [
+        "ownerId", "slug", "isPublic", "name", "niche", "bio", "channel", "contactHandle",
+        "displayStyle", "palette", "customAccent", "inventoryEnabled",
+        "lowStockThreshold", "promoCode", "promoPct", "freeShippingAt",
+        "showNutrition", "createdAt", "updatedAt"
+      ]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product belonging to a Shop.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Firebase Auth UID of the merchant owner", "maxLength": 128 },
+        "name": { "type": "string", "description": "Product name", "maxLength": 160 },
+        "brandOrTag": { "type": "string", "description": "Perfume house or pastry category tag", "maxLength": 120 },
+        "family": { "type": "string", "description": "Olfactory family or pastry category", "maxLength": 80 },
+        "shortDescription": { "type": "string", "description": "Short product description", "maxLength": 1000 },
+        "price": { "type": "number", "description": "Base price in EUR" },
+        "unitLabel": { "type": "string", "description": "Format label (e.g. 100 ml, Boite de 6)", "maxLength": 60 },
+        "pricePer100ml": { "type": "number", "description": "Optional price per 100 ml for perfumes" },
+        "stock": { "type": "number", "description": "Current stock count" },
+        "available": { "type": "boolean", "description": "Whether the product is active" },
+        "imageUrl": { "type": "string", "description": "Relative studio image path or compressed data URI", "maxLength": 400000 },
+        "position": { "type": "number", "description": "Sort order" },
+        "metadata": { "type": "object", "description": "Niche metadata (decant_price, accords, notes, batches, allergens, nutrition)" },
+        "createdAt": { "type": "string", "description": "Firestore server timestamp" }
+      },
+      "required": [
+        "ownerId", "name", "brandOrTag", "family", "shortDescription",
+        "price", "unitLabel", "stock", "available", "imageUrl", "position", "createdAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "WhatsApp/DM order logged for a shop. Readable and manageable only by the shop owner.",
+      "type": "object",
+      "properties": {
+        "shopOwnerId": { "type": "string", "description": "UID of the merchant who owns the shop", "maxLength": 128 },
+        "customerId": { "type": "string", "description": "UID of the authenticated user submitting the order", "maxLength": 128 },
+        "customerName": { "type": "string", "description": "Customer display name", "maxLength": 120 },
+        "customerContact": { "type": "string", "description": "Customer WhatsApp/Instagram handle", "maxLength": 120 },
+        "note": { "type": "string", "description": "Delivery or event note", "maxLength": 500 },
+        "items": { "type": "array", "description": "Ordered line items" },
+        "promoCode": { "type": "string", "description": "Applied promo code", "maxLength": 40 },
+        "discountAmount": { "type": "number", "description": "Discount in EUR" },
+        "totalAmount": { "type": "number", "description": "Final order total in EUR" },
+        "status": { "type": "string", "description": "pending, confirmed, or cancelled", "maxLength": 20 },
+        "whatsappMessage": { "type": "string", "description": "Formatted order summary", "maxLength": 2000 },
+        "createdAt": { "type": "string", "description": "Firestore server timestamp" }
+      },
+      "required": [
+        "shopOwnerId", "customerId", "customerName", "customerContact", "note",
+        "items", "promoCode", "discountAmount", "totalAmount", "status",
+        "whatsappMessage", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/shops/{shopSlug}": {
+      "schema": "Shop",
+      "description": "Storefronts indexed by URL slug (list restricted to owner; get allowed when isPublic == true or owner)"
+    },
+    "/shops/{shopSlug}/products/{productId}": {
+      "schema": "Product",
+      "description": "Products inside each shop (readable when parent shop isPublic == true or owner)"
+    },
+    "/shops/{shopSlug}/orders/{orderId}": {
+      "schema": "Order",
+      "description": "Merchant-private orders placed for a shop"
+    }
+  }
+}

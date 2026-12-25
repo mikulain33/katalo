@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, setToken } from "../api";
-import type { Niche } from "../types";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth, signInWithGoogle } from "../firebase";
 
 interface Props {
   mode: "login" | "register";
@@ -9,52 +9,43 @@ interface Props {
 
 export function AuthPage({ mode }: Props) {
   const navigate = useNavigate();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [shopName, setShopName] = useState("");
-  const [niche, setNiche] = useState<Niche>("parfum");
-  const [contactHandle, setContactHandle] = useState("+33612345678");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [needsBrowserTab, setNeedsBrowserTab] = useState(false);
 
-  const doLogin = async (loginEmail: string, loginPass: string) => {
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      if (user) navigate("/dashboard");
+    });
+    return () => unsub();
+  }, [navigate]);
+
+  const handleGoogleSignIn = async () => {
     setError("");
+    setNeedsBrowserTab(false);
     setLoading(true);
     try {
-      const res = await api.login(loginEmail, loginPass);
-      setToken(res.access_token);
-      navigate("/dashboard");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Erreur de connexion");
+      const res = await signInWithGoogle();
+      if (res) navigate("/dashboard");
+    } catch (e: unknown) {
+      const code = (e as { code?: string })?.code || "";
+      if (
+        code === "auth/popup-blocked" ||
+        code === "auth/popup-closed-by-user" ||
+        code === "auth/cancelled-popup-request" ||
+        code === "auth/unauthorized-domain"
+      ) {
+        setNeedsBrowserTab(true);
+      }
+      setError(e instanceof Error ? e.message : "Erreur de connexion Google");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (mode === "login") {
-      await doLogin(email, password);
-      return;
-    }
-    setError("");
-    setLoading(true);
-    try {
-      const res = await api.register({
-        email,
-        password,
-        shop_name: shopName,
-        niche,
-        contact_handle: contactHandle,
-      });
-      setToken(res.access_token);
-      navigate("/dashboard");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur d'inscription");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const standaloneUrl = new URL(window.location.href);
+  if (standaloneUrl.hostname === "127.0.0.1") standaloneUrl.hostname = "localhost";
+  const isEmbedded = window.self !== window.top;
 
   return (
     <div style={{ maxWidth: 440, margin: "64px auto", padding: "0 20px" }}>
@@ -64,82 +55,43 @@ export function AuthPage({ mode }: Props) {
 
       <div className="card-box">
         <h2 style={{ margin: "0 0 6px", fontFamily: "var(--font-serif)", fontSize: 26 }}>
-          {mode === "login" ? "Connexion vendeur" : "Créer ma boutique"}
+          {mode === "login" ? "Espace vendeur" : "Créer ma boutique"}
         </h2>
-        <p style={{ margin: "0 0 20px", fontSize: 14, color: "var(--muted)" }}>
-          {mode === "login"
-            ? "Accédez à votre catalogue, vos réglages et vos commandes."
-            : "Obtenez votre lien catalogue WhatsApp en 30 secondes."}
+        <p style={{ margin: "0 0 20px", fontSize: 14, color: "var(--muted)", lineHeight: 1.5 }}>
+          Connectez-vous avec votre compte Google pour créer et gérer votre catalogue WhatsApp en temps réel.
         </p>
 
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {mode === "register" && (
-            <>
-              <input
-                className="input"
-                required
-                placeholder="Nom de votre boutique (ex: Maison Sillage)"
-                value={shopName}
-                onChange={(e) => setShopName(e.target.value)}
-              />
-              <select className="select" value={niche} onChange={(e) => setNiche(e.target.value as Niche)}>
-                <option value="parfum">Parfumerie / Décants</option>
-                <option value="patisserie">Pâtisserie / Traiteur</option>
-              </select>
-              <input
-                className="input"
-                placeholder="Numéro WhatsApp (ex: +33612345678)"
-                value={contactHandle}
-                onChange={(e) => setContactHandle(e.target.value)}
-              />
-            </>
-          )}
+        <button
+          className="btn btn-primary"
+          style={{ width: "100%", padding: "12px 16px", fontSize: 15 }}
+          onClick={handleGoogleSignIn}
+          disabled={loading}
+        >
+          {loading ? "Connexion en cours..." : "Continuer avec Google"}
+        </button>
 
-          <input
-            className="input"
-            type="email"
-            required
-            placeholder="Email professionnel"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <input
-            className="input"
-            type="password"
-            required
-            minLength={6}
-            placeholder="Mot de passe (min. 6 caractères)"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-
-          {error && <div style={{ color: "var(--danger)", fontSize: 13 }}>{error}</div>}
-
-          <button className="btn btn-primary" type="submit" disabled={loading}>
-            {loading ? "Chargement..." : mode === "login" ? "Se connecter" : "Créer ma boutique"}
-          </button>
-        </form>
-
-        {mode === "login" && (
-          <div style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--border)" }}>
-            <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8 }}>Accès rapide comptes démo :</div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button className="btn btn-sm" onClick={() => doLogin("parfums@katalo.demo", "demo1234")}>
-                Démo Parfums
-              </button>
-              <button className="btn btn-sm" onClick={() => doLogin("patisserie@katalo.demo", "demo1234")}>
-                Démo Pâtisserie
-              </button>
-            </div>
+        {(isEmbedded || needsBrowserTab) && (
+          <div style={{ marginTop: 14, padding: 12, borderRadius: 10, background: "var(--surface-alt)", fontSize: 13 }}>
+            Si la fenêtre Google est bloquée dans un aperçu intégré :{" "}
+            <a
+              href={standaloneUrl.toString()}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "var(--accent)", fontWeight: 600, textDecoration: "underline" }}
+            >
+              Open in Browser to Sign In
+            </a>
           </div>
         )}
 
-        <div style={{ marginTop: 16, fontSize: 13, color: "var(--muted)" }}>
-          {mode === "login" ? (
-            <>Pas encore de boutique ? <Link to="/register" style={{ color: "var(--accent)", fontWeight: 600 }}>Créer un compte</Link></>
-          ) : (
-            <>Déjà inscrit ? <Link to="/login" style={{ color: "var(--accent)", fontWeight: 600 }}>Se connecter</Link></>
-          )}
+        {error && <div style={{ color: "var(--danger)", fontSize: 13, marginTop: 12 }}>{error}</div>}
+
+        <div style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--border)", fontSize: 13, color: "var(--muted)" }}>
+          Ou explorez directement les boutiques démo publiques :
+          <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+            <Link to="/s/atelier-sillage" className="btn btn-sm">Démo Parfums</Link>
+            <Link to="/s/maison-noisette" className="btn btn-sm">Démo Pâtisserie</Link>
+          </div>
         </div>
       </div>
     </div>

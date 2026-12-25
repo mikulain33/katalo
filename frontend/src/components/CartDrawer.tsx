@@ -32,13 +32,14 @@ export function CartDrawer({ shop, items, onClose, onUpdateQty, onClearCart }: P
     setError("");
     setSubmitting(true);
     try {
-      const order = await api.createPublicOrder(shop.slug, {
+      const order = await api.createPublicOrder(shop, {
         customer_name: customerName,
         customer_contact: customerContact,
         note,
         promo_code: promoValid ? shop.promo_code : "",
         items: items.map((it) => ({
           product_id: it.product_id,
+          name: it.name,
           variant: it.variant,
           qty: it.qty,
           unit_price: it.unit_price,

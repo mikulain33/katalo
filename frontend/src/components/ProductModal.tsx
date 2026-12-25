@@ -7,7 +7,7 @@ interface Props {
   similar: ProductPublic[];
   onClose: () => void;
   onSelectProduct: (p: ProductPublic) => void;
-  onAddToCart: (item: { product_id: number; name: string; variant: string; qty: number; unit_price: number; image_url: string }) => void;
+  onAddToCart: (item: { product_id: string; name: string; variant: string; qty: number; unit_price: number; image_url: string }) => void;
 }
 
 export function ProductModal({ shop, product, similar, onClose, onSelectProduct, onAddToCart }: Props) {

@@ -13,7 +13,9 @@ export type DisplayStyle =
 export type PaletteKey = "ambre" | "emeraude" | "terracotta" | "bordeaux" | "cobalt" | "prune";
 
 export interface Shop {
-  id: number;
+  id: string;
+  ownerId?: string;
+  isPublic?: boolean;
   name: string;
   slug: string;
   niche: Niche;
@@ -53,7 +55,7 @@ export interface ProductMetadata {
 }
 
 export interface ProductMerchant {
-  id: number;
+  id: string;
   name: string;
   brand_or_tag: string;
   family: string;
@@ -69,7 +71,7 @@ export interface ProductMerchant {
 }
 
 export interface ProductPublic {
-  id: number;
+  id: string;
   name: string;
   brand_or_tag: string;
   family: string;
@@ -92,7 +94,7 @@ export interface PublicShopPayload {
 
 export interface CartItem {
   key: string;
-  product_id: number;
+  product_id: string;
   name: string;
   variant: string;
   qty: number;
@@ -101,12 +103,12 @@ export interface CartItem {
 }
 
 export interface OrderRecord {
-  id: number;
+  id: string;
   customer_name: string;
   customer_contact: string;
   note: string;
   items_json: Array<{
-    product_id: number;
+    product_id: string;
     name: string;
     variant: string;
     qty: number;
