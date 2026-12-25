@@ -1117,99 +1117,160 @@ export function DashboardPage() {
               </div>
             </div>
 
-            {/* Editable Pre-Import Verification Table */}
-            {importDrafts.length > 0 && (
-              <div className="card-box" style={{ borderColor: "var(--accent)", borderWidth: 2 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 700, color: "var(--accent)" }}>Validation avant import</div>
-                    <strong style={{ fontSize: 15 }}>{importLabel}</strong>
-                  </div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button className="btn btn-sm" onClick={() => setImportDrafts([])}>Annuler</button>
-                    <button className="btn btn-primary btn-sm" onClick={commitImportDrafts}>
-                      Importer {importDrafts.length} produit{importDrafts.length > 1 ? "s" : ""} dans le catalogue →
-                    </button>
-                  </div>
-                </div>
+            {/* Editable Pre-Import Verification Table (Desktop table + Mobile labeled cards) */}
+            {importDrafts.length > 0 && (() => {
+              const isPerfumeImport =
+                importDrafts.some((r) => r.source === "ia_photo") ||
+                (shop.niche === "parfum" && !importDrafts.some((r) => r.source === "ia_pdf"));
+              const colLabels = isPerfumeImport
+                ? {
+                    name: "Parfum",
+                    brand: "Maison / Marque",
+                    family: "Famille",
+                    price: "Prix (€)",
+                    unit: "Contenance",
+                    stock: "Stock / Qté",
+                  }
+                : {
+                    name: "Produit",
+                    brand: "Type",
+                    family: "Catégorie",
+                    price: "Prix (€)",
+                    unit: "Format / Lot",
+                    stock: "Stock / Qté",
+                  };
 
-                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                  {importDrafts.map((row) => (
-                    <div
-                      key={row.id}
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "1.4fr 1fr 0.9fr 90px 90px 72px auto",
-                        gap: 8,
-                        alignItems: "center",
-                        padding: 10,
-                        borderRadius: 10,
-                        background: "var(--surface-alt)",
-                      }}
-                    >
-                      <input
-                        className="input"
-                        style={{ padding: "6px 8px", fontSize: 13 }}
-                        value={row.name}
-                        onChange={(e) =>
-                          setImportDrafts((prev) => prev.map((r) => (r.id === row.id ? { ...r, name: e.target.value } : r)))
-                        }
-                      />
-                      <input
-                        className="input"
-                        style={{ padding: "6px 8px", fontSize: 13 }}
-                        value={row.brand_or_tag}
-                        onChange={(e) =>
-                          setImportDrafts((prev) => prev.map((r) => (r.id === row.id ? { ...r, brand_or_tag: e.target.value } : r)))
-                        }
-                      />
-                      <input
-                        className="input"
-                        style={{ padding: "6px 8px", fontSize: 13 }}
-                        value={row.family}
-                        onChange={(e) =>
-                          setImportDrafts((prev) => prev.map((r) => (r.id === row.id ? { ...r, family: e.target.value } : r)))
-                        }
-                      />
-                      <input
-                        className="input"
-                        type="number"
-                        style={{ padding: "6px 8px", fontSize: 13 }}
-                        value={row.price}
-                        onChange={(e) =>
-                          setImportDrafts((prev) => prev.map((r) => (r.id === row.id ? { ...r, price: Number(e.target.value) } : r)))
-                        }
-                      />
-                      <input
-                        className="input"
-                        style={{ padding: "6px 8px", fontSize: 13 }}
-                        value={row.unit_label}
-                        onChange={(e) =>
-                          setImportDrafts((prev) => prev.map((r) => (r.id === row.id ? { ...r, unit_label: e.target.value } : r)))
-                        }
-                      />
-                      <input
-                        className="input"
-                        type="number"
-                        min="0"
-                        style={{ padding: "6px 8px", fontSize: 13 }}
-                        value={row.stock}
-                        onChange={(e) =>
-                          setImportDrafts((prev) => prev.map((r) => (r.id === row.id ? { ...r, stock: Math.max(0, Number(e.target.value)) } : r)))
-                        }
-                      />
-                      <button
-                        className="btn btn-sm btn-danger"
-                        onClick={() => setImportDrafts((prev) => prev.filter((r) => r.id !== row.id))}
-                        aria-label="Retirer"
-                      >
-                        ✕
+              return (
+                <div className="card-box" style={{ borderColor: "var(--accent)", borderWidth: 2 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
+                    <div>
+                      <div style={{ fontSize: 12, fontWeight: 700, color: "var(--accent)" }}>Validation avant import</div>
+                      <strong style={{ fontSize: 15 }}>{importLabel}</strong>
+                    </div>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button className="btn btn-sm" onClick={() => setImportDrafts([])}>Annuler</button>
+                      <button className="btn btn-primary btn-sm" onClick={commitImportDrafts}>
+                        Importer {importDrafts.length} produit{importDrafts.length > 1 ? "s" : ""} dans le catalogue →
                       </button>
                     </div>
-                  ))}
+                  </div>
+
+                  {/* Desktop column headers */}
+                  <div className="import-head">
+                    <span>{colLabels.name}</span>
+                    <span>{colLabels.brand}</span>
+                    <span>{colLabels.family}</span>
+                    <span>{colLabels.price}</span>
+                    <span>{colLabels.unit}</span>
+                    <span>{colLabels.stock}</span>
+                    <span />
+                  </div>
+
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {importDrafts.map((row) => (
+                      <div key={row.id} className="import-row-card">
+                        <div className="import-row">
+                          <label className="import-field import-field-wide">
+                            <span className="import-label">{colLabels.name}</span>
+                            <input
+                              className="input"
+                              style={{ padding: "7px 9px", fontSize: 13 }}
+                              value={row.name}
+                              onChange={(e) =>
+                                setImportDrafts((prev) => prev.map((r) => (r.id === row.id ? { ...r, name: e.target.value } : r)))
+                              }
+                            />
+                          </label>
+
+                          <label className="import-field">
+                            <span className="import-label">{colLabels.brand}</span>
+                            <input
+                              className="input"
+                              style={{ padding: "7px 9px", fontSize: 13 }}
+                              value={row.brand_or_tag}
+                              onChange={(e) =>
+                                setImportDrafts((prev) => prev.map((r) => (r.id === row.id ? { ...r, brand_or_tag: e.target.value } : r)))
+                              }
+                            />
+                          </label>
+
+                          <label className="import-field">
+                            <span className="import-label">{colLabels.family}</span>
+                            <input
+                              className="input"
+                              style={{ padding: "7px 9px", fontSize: 13 }}
+                              value={row.family}
+                              onChange={(e) =>
+                                setImportDrafts((prev) => prev.map((r) => (r.id === row.id ? { ...r, family: e.target.value } : r)))
+                              }
+                            />
+                          </label>
+
+                          <label className="import-field">
+                            <span className="import-label">{colLabels.price}</span>
+                            <input
+                              className="input"
+                              type="number"
+                              step="0.5"
+                              min="0"
+                              style={{ padding: "7px 9px", fontSize: 13 }}
+                              value={row.price}
+                              onChange={(e) =>
+                                setImportDrafts((prev) => prev.map((r) => (r.id === row.id ? { ...r, price: Number(e.target.value) } : r)))
+                              }
+                            />
+                          </label>
+
+                          <label className="import-field">
+                            <span className="import-label">{colLabels.unit}</span>
+                            <input
+                              className="input"
+                              style={{ padding: "7px 9px", fontSize: 13 }}
+                              value={row.unit_label}
+                              onChange={(e) =>
+                                setImportDrafts((prev) => prev.map((r) => (r.id === row.id ? { ...r, unit_label: e.target.value } : r)))
+                              }
+                            />
+                          </label>
+
+                          <label className="import-field">
+                            <span className="import-label">{colLabels.stock}</span>
+                            <input
+                              className="input"
+                              type="number"
+                              min="0"
+                              style={{ padding: "7px 9px", fontSize: 13 }}
+                              value={row.stock}
+                              onChange={(e) =>
+                                setImportDrafts((prev) => prev.map((r) => (r.id === row.id ? { ...r, stock: Math.max(0, Number(e.target.value)) } : r)))
+                              }
+                            />
+                          </label>
+
+                          <button
+                            className="btn btn-sm btn-danger import-remove-btn"
+                            onClick={() => setImportDrafts((prev) => prev.filter((r) => r.id !== row.id))}
+                            aria-label="Retirer cette ligne"
+                            title="Retirer"
+                          >
+                            ✕
+                          </button>
+                        </div>
+
+                        {(row.notes_top?.length || row.notes_heart?.length || row.notes_base?.length) ? (
+                          <div style={{ fontSize: 12, color: "var(--muted)", paddingTop: 2 }}>
+                            <strong>Pyramide détectée :</strong>{" "}
+                            {[...(row.notes_top || []), ...(row.notes_heart || []), ...(row.notes_base || [])]
+                              .map((n) => `${shop.show_note_icons !== false ? `${getNoteIcon(n)} ` : ""}${n}`)
+                              .join(" · ")}
+                          </div>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Live Discreet Inventory Control & Presentation */}
             <div className="card-box">

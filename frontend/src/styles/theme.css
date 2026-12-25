@@ -773,6 +773,54 @@ button, input, select, textarea {
   padding: 20px;
 }
 
+/* Responsive Import Review Table */
+.import-head {
+  display: grid;
+  grid-template-columns: 1.5fr 1.15fr 0.9fr 96px 104px 82px 36px;
+  gap: 8px;
+  padding: 0 12px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.import-row-card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.import-row {
+  display: grid;
+  grid-template-columns: 1.5fr 1.15fr 0.9fr 96px 104px 82px 36px;
+  gap: 8px;
+  align-items: center;
+}
+.import-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.import-label {
+  display: none;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.import-remove-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  justify-self: end;
+}
+
 @media (max-width: 860px) {
   .lp-nav-links { display: none; }
   .lp-hero-grid { grid-template-columns: 1fr; }
@@ -788,4 +836,19 @@ button, input, select, textarea {
   .dash-nav-btn { width: auto; }
   .dash-main { padding: 18px 14px 48px; }
   .sf-editorial-hero { grid-template-columns: 1fr; }
+  .import-head { display: none; }
+  .import-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .import-field-wide {
+    grid-column: 1 / -1;
+  }
+  .import-label { display: block; }
+  .import-remove-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+    height: auto;
+    padding: 8px 12px;
+  }
 }
