@@ -129,7 +129,7 @@ function mapDocToShop(id: string, d: DocumentData): Shop {
     bio: d.bio || "",
     channel: d.channel === "instagram" ? "instagram" : "whatsapp",
     contact_handle: d.contactHandle || "",
-    display_style: d.displayStyle || "minimal",
+    display_style: d.displayStyle || "editorial",
     palette: d.palette || "ambre",
     custom_accent: d.customAccent || "",
     inventory_enabled: Boolean(d.inventoryEnabled),
@@ -141,6 +141,8 @@ function mapDocToShop(id: string, d: DocumentData): Shop {
     colissimo_fee: Number(d.colissimoFee ?? 6.9),
     hand_delivery_zone: d.handDeliveryZone || "Île-de-France (IDF)",
     show_nutrition: Boolean(d.showNutrition),
+    show_allergens: d.showAllergens !== false,
+    show_note_icons: d.showNoteIcons !== false,
     trial_days_left: trialDaysLeft,
   };
 }
@@ -237,7 +239,7 @@ export const api = {
           : "Pâtisserie artisanale & plateaux traiteur faits minute sur commande."),
       channel: ps?.channel || "whatsapp",
       contactHandle: (input.contact_handle || ps?.contact_handle || "+33612345678").trim().slice(0, 80),
-      displayStyle: ps?.display_style || (input.niche === "parfum" ? "minimal" : "editorial"),
+      displayStyle: ps?.display_style || "editorial",
       palette: ps?.palette || (input.niche === "parfum" ? "ambre" : "terracotta"),
       customAccent: ps?.custom_accent || "",
       inventoryEnabled: ps?.inventory_enabled ?? (input.niche === "parfum"),
@@ -249,6 +251,8 @@ export const api = {
       colissimoFee: ps?.colissimo_fee ?? 6.9,
       handDeliveryZone: ps?.hand_delivery_zone || "Île-de-France (IDF)",
       showNutrition: ps?.show_nutrition ?? false,
+      showAllergens: ps?.show_allergens !== false,
+      showNoteIcons: ps?.show_note_icons !== false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
@@ -299,6 +303,8 @@ export const api = {
     if (patch.colissimo_fee !== undefined) updateData.colissimoFee = Math.max(0, Math.min(100, patch.colissimo_fee));
     if (patch.hand_delivery_zone !== undefined) updateData.handDeliveryZone = patch.hand_delivery_zone.slice(0, 120);
     if (patch.show_nutrition !== undefined) updateData.showNutrition = patch.show_nutrition;
+    if (patch.show_allergens !== undefined) updateData.showAllergens = patch.show_allergens;
+    if (patch.show_note_icons !== undefined) updateData.showNoteIcons = patch.show_note_icons;
     if (patch.isPublic !== undefined) updateData.isPublic = patch.isPublic;
 
     try {

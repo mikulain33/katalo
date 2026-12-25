@@ -63,7 +63,7 @@ service cloud.firestore {
           'displayStyle', 'palette', 'customAccent', 'inventoryEnabled',
           'lowStockThreshold', 'promoCode', 'promoPct', 'freeShippingAt',
           'mondialRelayFee', 'colissimoFee', 'handDeliveryZone',
-          'showNutrition', 'createdAt', 'updatedAt'
+          'showNutrition', 'showAllergens', 'showNoteIcons', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.slug is string && data.slug == shopSlug && data.slug.matches('^[a-z0-9][a-z0-9-]{1,62}$')
@@ -85,6 +85,8 @@ service cloud.firestore {
         && (!('colissimoFee' in data) || (data.colissimoFee is number && data.colissimoFee >= 0 && data.colissimoFee <= 100))
         && (!('handDeliveryZone' in data) || (data.handDeliveryZone is string && data.handDeliveryZone.size() <= 120))
         && data.showNutrition is bool
+        && (!('showAllergens' in data) || data.showAllergens is bool)
+        && (!('showNoteIcons' in data) || data.showNoteIcons is bool)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

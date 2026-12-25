@@ -5,6 +5,7 @@ import { api } from "../api";
 import { StorefrontView } from "../components/StorefrontView";
 import { getDemoMerchantBundle, merchantToPublicProduct } from "../demoData";
 import { auth, signInWithGoogle, signOutMerchant } from "../firebase";
+import { getNoteIcon, KNOWN_PERFUME_NOTES } from "../noteIcons";
 import { DISPLAY_STYLES, PALETTES } from "../types";
 import type { DisplayStyle, Niche, OrderRecord, PaletteKey, ProductMerchant, Shop } from "../types";
 
@@ -48,6 +49,15 @@ export function DashboardPage() {
   const [newUnit, setNewUnit] = useState(initialNiche === "patisserie" ? "Boîte de 6" : "100 ml");
   const [newStock, setNewStock] = useState("5");
   const [newDesc, setNewDesc] = useState("");
+  const [newDecantPrice, setNewDecantPrice] = useState("22");
+  const [activeNoteTier, setActiveNoteTier] = useState<"top" | "heart" | "base">("top");
+  const [noteFilter, setNoteFilter] = useState("");
+  const [newNotes, setNewNotes] = useState<{ top: string[]; heart: string[]; base: string[] }>({
+    top: [],
+    heart: [],
+    base: [],
+  });
+  const [extraKnownNotes, setExtraKnownNotes] = useState<string[]>([]);
 
   const flash = (msg: string) => {
     setNotice(msg);
@@ -159,10 +169,52 @@ export function DashboardPage() {
     }
   };
 
+  const allKnownNotes = useMemo(() => {
+    const set = new Set<string>([...KNOWN_PERFUME_NOTES, ...extraKnownNotes]);
+    products.forEach((p) => {
+      p.metadata_json?.notes?.top?.forEach((n) => set.add(n));
+      p.metadata_json?.notes?.heart?.forEach((n) => set.add(n));
+      p.metadata_json?.notes?.base?.forEach((n) => set.add(n));
+    });
+    return Array.from(set);
+  }, [products, extraKnownNotes]);
+
+  const toggleNoteInTier = (tier: "top" | "heart" | "base", note: string) => {
+    setNewNotes((prev) => {
+      const exists = prev[tier].includes(note);
+      return {
+        ...prev,
+        [tier]: exists ? prev[tier].filter((x) => x !== note) : [...prev[tier], note],
+      };
+    });
+  };
+
+  const addCustomNote = () => {
+    const clean = noteFilter.trim();
+    if (!clean) return;
+    if (!allKnownNotes.some((n) => n.toLowerCase() === clean.toLowerCase())) {
+      setExtraKnownNotes((prev) => [...prev, clean]);
+    }
+    setNewNotes((prev) =>
+      prev[activeNoteTier].includes(clean)
+        ? prev
+        : { ...prev, [activeNoteTier]: [...prev[activeNoteTier], clean] }
+    );
+    setNoteFilter("");
+  };
+
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
     setError("");
+    const hasNotes = newNotes.top.length > 0 || newNotes.heart.length > 0 || newNotes.base.length > 0;
+    const parfumMeta =
+      shop.niche === "parfum"
+        ? {
+            ...(Number(newDecantPrice) > 0 ? { decant_price: Number(newDecantPrice) } : {}),
+            ...(hasNotes ? { notes: newNotes } : {}),
+          }
+        : {};
     const baseProd: Omit<ProductMerchant, "id"> = {
       name: newName.trim(),
       brand_or_tag: newBrand.trim() || (shop.niche === "parfum" ? "Maison" : "Artisanal"),
@@ -178,7 +230,7 @@ export function DashboardPage() {
           ? "/uploads/studio/perfume_amber.jpg"
           : "/uploads/studio/pastry_cookies.jpg",
       position: products.length + 1,
-      metadata_json: {},
+      metadata_json: parfumMeta,
     };
 
     if (isSandbox) {
@@ -186,6 +238,7 @@ export function DashboardPage() {
       setNewName("");
       setNewBrand("");
       setNewDesc("");
+      setNewNotes({ top: [], heart: [], base: [] });
       flash("Produit ajouté (visible en direct dans la vue client)");
       return;
     }
@@ -196,6 +249,7 @@ export function DashboardPage() {
       setNewName("");
       setNewBrand("");
       setNewDesc("");
+      setNewNotes({ top: [], heart: [], base: [] });
       flash("Produit ajouté au catalogue");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erreur création produit");
@@ -598,14 +652,112 @@ export function DashboardPage() {
                 <input className="input" placeholder={shop.niche === "parfum" ? "Famille (Ambré, Boisé...)" : "Catégorie (Entremets...)"} value={newFamily} onChange={(e) => setNewFamily(e.target.value)} />
                 <input className="input" type="number" step="0.5" required placeholder="Prix (€)" value={newPrice} onChange={(e) => setNewPrice(e.target.value)} />
                 <input className="input" placeholder="Format (100 ml, Boîte de 6)" value={newUnit} onChange={(e) => setNewUnit(e.target.value)} />
+                {shop.niche === "parfum" && (
+                  <input className="input" type="number" step="1" min="0" placeholder="Décant 10 ml (€, opt.)" value={newDecantPrice} onChange={(e) => setNewDecantPrice(e.target.value)} />
+                )}
                 {shop.inventory_enabled && (
                   <input className="input" type="number" min="0" placeholder="Stock" value={newStock} onChange={(e) => setNewStock(e.target.value)} />
                 )}
               </div>
               <div style={{ display: "flex", gap: 10, marginTop: 10, flexWrap: "wrap" }}>
-                <input className="input" style={{ flex: 1, minWidth: 220 }} placeholder="Description courte" value={newDesc} onChange={(e) => setNewDesc(e.target.value)} />
+                <input className="input" style={{ flex: 1, minWidth: 220 }} placeholder="Histoire / description courte du produit" value={newDesc} onChange={(e) => setNewDesc(e.target.value)} />
                 <button className="btn btn-primary" type="submit">+ Ajouter</button>
               </div>
+
+              {shop.niche === "parfum" && (
+                <div style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--border)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 10 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>
+                      Pyramide olfactive (Standard : choix parmi les {allKnownNotes.length} notes connues ou ajout libre)
+                    </div>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        padding: "3px 9px",
+                        borderRadius: 99,
+                        background: "var(--accent-soft)",
+                        color: "var(--accent)",
+                      }}
+                    >
+                      Plan Pro : auto-reconstruction IA via FastAPI
+                    </span>
+                  </div>
+
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+                    {(["top", "heart", "base"] as const).map((tier) => (
+                      <button
+                        type="button"
+                        key={tier}
+                        className={`btn btn-sm ${activeNoteTier === tier ? "btn-primary" : ""}`}
+                        onClick={() => setActiveNoteTier(tier)}
+                      >
+                        {tier === "top" ? `Tête (${newNotes.top.length})` : tier === "heart" ? `Cœur (${newNotes.heart.length})` : `Fond (${newNotes.base.length})`}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Selected summary */}
+                  {(newNotes.top.length > 0 || newNotes.heart.length > 0 || newNotes.base.length > 0) && (
+                    <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 10, display: "flex", flexDirection: "column", gap: 4 }}>
+                      {newNotes.top.length > 0 && <div><strong>Tête :</strong> {newNotes.top.map((n) => `${getNoteIcon(n)} ${n}`).join(" · ")}</div>}
+                      {newNotes.heart.length > 0 && <div><strong>Cœur :</strong> {newNotes.heart.map((n) => `${getNoteIcon(n)} ${n}`).join(" · ")}</div>}
+                      {newNotes.base.length > 0 && <div><strong>Fond :</strong> {newNotes.base.map((n) => `${getNoteIcon(n)} ${n}`).join(" · ")}</div>}
+                    </div>
+                  )}
+
+                  {/* Search or add custom note */}
+                  <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
+                    <input
+                      className="input"
+                      style={{ padding: "7px 10px", fontSize: 13 }}
+                      placeholder={`Filtrer ou ajouter une nouvelle note en ${activeNoteTier === "top" ? "Tête" : activeNoteTier === "heart" ? "Cœur" : "Fond"} (ex: Café, Lavande)...`}
+                      value={noteFilter}
+                      onChange={(e) => setNoteFilter(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addCustomNote();
+                        }
+                      }}
+                    />
+                    {noteFilter.trim() && (
+                      <button type="button" className="btn btn-sm" onClick={addCustomNote}>
+                        + Créer « {noteFilter.trim()} »
+                      </button>
+                    )}
+                  </div>
+
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 112, overflowY: "auto" }}>
+                    {allKnownNotes
+                      .filter((n) => !noteFilter.trim() || n.toLowerCase().includes(noteFilter.trim().toLowerCase()))
+                      .slice(0, 28)
+                      .map((note) => {
+                        const selected = newNotes[activeNoteTier].includes(note);
+                        return (
+                          <button
+                            type="button"
+                            key={note}
+                            onClick={() => toggleNoteInTier(activeNoteTier, note)}
+                            style={{
+                              padding: "4px 9px",
+                              borderRadius: 99,
+                              fontSize: 12,
+                              cursor: "pointer",
+                              border: selected ? "1px solid var(--accent)" : "1px solid var(--border)",
+                              background: selected ? "var(--accent-soft)" : "var(--surface-alt)",
+                              color: selected ? "var(--accent)" : "var(--text)",
+                              fontWeight: selected ? 600 : 400,
+                            }}
+                          >
+                            {shop.show_note_icons !== false ? `${getNoteIcon(note)} ` : ""}
+                            {note}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
             </form>
 
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -842,20 +994,32 @@ export function DashboardPage() {
               </div>
             </div>
 
-            {/* Discreet inventory & promos */}
-            <div style={{ paddingTop: 12, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 10 }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+            {/* Options métier & Stock discret */}
+            <div style={{ paddingTop: 12, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 12 }}>
+              <h3 style={{ margin: 0, fontSize: 15 }}>
+                Options métier ({shop.niche === "parfum" ? "Parfumerie" : "Pâtisserie / Traiteur"}) & Stock
+              </h3>
+
+              <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
                 <input
                   type="checkbox"
                   checked={shop.inventory_enabled}
                   onChange={(e) => handlePatchShop({ inventory_enabled: e.target.checked })}
+                  style={{ marginTop: 3 }}
                 />
-                <span><strong>Activer la gestion de stock discrète</strong> (invisible au client tant que stock &gt; seuil)</span>
+                <span>
+                  <strong>Gestion de stock discrète</strong>
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                    {shop.niche === "patisserie"
+                      ? "Facultative pour le fait-minute sur commande. Invisible au client tant que le stock dépasse votre seuil."
+                      : "Invisible au client tant que le stock dépasse votre seuil, puis affiche « Plus que X restants »."}
+                  </div>
+                </span>
               </label>
 
               {shop.inventory_enabled && (
-                <label style={{ maxWidth: 260 }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Seuil « Plus que X restants »</div>
+                <label style={{ maxWidth: 280, marginLeft: 24 }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Seuil d'alerte « Plus que X restants »</div>
                   <input
                     className="input"
                     type="number"
@@ -868,15 +1032,55 @@ export function DashboardPage() {
                 </label>
               )}
 
-              {shop.niche === "patisserie" && (
-                <label style={{ display: "flex", alignItems: "center", gap: 10, cursor: "pointer" }}>
+              {shop.niche === "parfum" && (
+                <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
                   <input
                     type="checkbox"
-                    checked={shop.show_nutrition}
-                    onChange={(e) => handlePatchShop({ show_nutrition: e.target.checked })}
+                    checked={shop.show_note_icons !== false}
+                    onChange={(e) => handlePatchShop({ show_note_icons: e.target.checked }, e.target.checked ? "Icônes de pyramide activées" : "Icônes de pyramide désactivées")}
+                    style={{ marginTop: 3 }}
                   />
-                  <span>Afficher les valeurs nutritionnelles sur les fiches produits</span>
+                  <span>
+                    <strong>Icônes à côté des notes dans la pyramide olfactive</strong> (activé par défaut)
+                    <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                      Affiche un pictogramme (🍋, 🪻, 🍯, 🪵…) devant chaque note de tête, cœur et fond. Désactivez pour un rendu 100 % texte.
+                    </div>
+                  </span>
                 </label>
+              )}
+
+              {shop.niche === "patisserie" && (
+                <>
+                  <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={shop.show_nutrition}
+                      onChange={(e) => handlePatchShop({ show_nutrition: e.target.checked }, e.target.checked ? "Valeurs nutritionnelles affichées" : "Valeurs nutritionnelles masquées")}
+                      style={{ marginTop: 3 }}
+                    />
+                    <span>
+                      <strong>Afficher les valeurs nutritionnelles (kcal, sucres, protéines)</strong> — désactivé par défaut
+                      <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                        Active un encart nutritionnel propre dans la fiche produit de chaque pâtisserie / box.
+                      </div>
+                    </span>
+                  </label>
+
+                  <label style={{ display: "flex", alignItems: "flex-start", gap: 10, cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={shop.show_allergens !== false}
+                      onChange={(e) => handlePatchShop({ show_allergens: e.target.checked })}
+                      style={{ marginTop: 3 }}
+                    />
+                    <span>
+                      <strong>Afficher la mention des allergènes</strong> (activé par défaut)
+                      <div style={{ fontSize: 12, color: "var(--muted)" }}>
+                        Indique gluten, œufs, lait, fruits à coque… sur les fiches produits.
+                      </div>
+                    </span>
+                  </label>
+                </>
               )}
             </div>
 

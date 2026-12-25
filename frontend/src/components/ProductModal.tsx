@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { getNoteIcon } from "../noteIcons";
 import type { ProductPublic, Shop } from "../types";
 
 interface Props {
@@ -12,6 +13,8 @@ interface Props {
 
 export function ProductModal({ shop, product, similar, onClose, onSelectProduct, onAddToCart }: Props) {
   const isParfum = shop.niche === "parfum";
+  const showNoteIcons = shop.show_note_icons !== false;
+  const showAllergens = shop.show_allergens !== false;
   const meta = product.metadata_json || {};
   const batches = meta.batches || [];
   const decantPrice = meta.decant_price;
@@ -34,6 +37,37 @@ export function ProductModal({ shop, product, similar, onClose, onSelectProduct,
       image_url: product.image_url,
     });
     onClose();
+  };
+
+  const renderNoteRow = (label: string, notes?: string[]) => {
+    if (!notes || notes.length === 0) return null;
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: "var(--sf-muted)" }}>
+          {label}
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {notes.map((n) => (
+            <span
+              key={n}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                padding: "4px 10px",
+                borderRadius: 99,
+                fontSize: 12,
+                background: "var(--sf-surface-2)",
+                border: "1px solid var(--sf-border)",
+              }}
+            >
+              {showNoteIcons && <span aria-hidden="true">{getNoteIcon(n)}</span>}
+              <span>{n}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -129,7 +163,7 @@ export function ProductModal({ shop, product, similar, onClose, onSelectProduct,
               </div>
             ) : null}
 
-            {/* Parfums: Accords (Fragrantica style without %) & Pyramide */}
+            {/* Parfums: Accords (Fragrantica style without %) */}
             {isParfum && meta.accords && meta.accords.length > 0 && (
               <div>
                 <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 8, color: "var(--sf-muted)" }}>
@@ -156,23 +190,18 @@ export function ProductModal({ shop, product, similar, onClose, onSelectProduct,
               </div>
             )}
 
-            {isParfum && meta.notes && (
-              <div style={{ fontSize: 13, display: "flex", flexDirection: "column", gap: 6 }}>
+            {/* Parfums: Pyramide olfactive avec icônes activables/désactivables */}
+            {isParfum && meta.notes && (meta.notes.top?.length || meta.notes.heart?.length || meta.notes.base?.length) ? (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 4 }}>
                 <div style={{ fontSize: 12, fontWeight: 600, color: "var(--sf-muted)" }}>PYRAMIDE OLFACTIVE</div>
-                {meta.notes.top?.length ? (
-                  <div><strong>Tête :</strong> {meta.notes.top.join(", ")}</div>
-                ) : null}
-                {meta.notes.heart?.length ? (
-                  <div><strong>Cœur :</strong> {meta.notes.heart.join(", ")}</div>
-                ) : null}
-                {meta.notes.base?.length ? (
-                  <div><strong>Fond :</strong> {meta.notes.base.join(", ")}</div>
-                ) : null}
+                {renderNoteRow("Notes de tête", meta.notes.top)}
+                {renderNoteRow("Notes de cœur", meta.notes.heart)}
+                {renderNoteRow("Notes de fond", meta.notes.base)}
               </div>
-            )}
+            ) : null}
 
             {/* Patisserie: Allergens + optional nutrition */}
-            {!isParfum && meta.allergens?.length ? (
+            {!isParfum && showAllergens && meta.allergens?.length ? (
               <div style={{ fontSize: 13, color: "var(--sf-muted)" }}>
                 <strong>Allergènes :</strong> {meta.allergens.join(", ")}
               </div>
@@ -185,14 +214,20 @@ export function ProductModal({ shop, product, similar, onClose, onSelectProduct,
                   padding: "10px 12px",
                   borderRadius: 10,
                   background: "var(--sf-surface-2)",
+                  border: "1px solid var(--sf-border)",
                   display: "flex",
-                  gap: 14,
-                  flexWrap: "wrap",
+                  flexDirection: "column",
+                  gap: 6,
                 }}
               >
-                {Object.entries(meta.nutrition).map(([k, v]) => (
-                  <span key={k}><strong>{k} :</strong> {v}</span>
-                ))}
+                <div style={{ fontWeight: 700, fontSize: 11, textTransform: "uppercase", color: "var(--sf-muted)" }}>
+                  Valeurs nutritionnelles
+                </div>
+                <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
+                  {Object.entries(meta.nutrition).map(([k, v]) => (
+                    <span key={k}><strong>{k} :</strong> {v}</span>
+                  ))}
+                </div>
               </div>
             )}
 

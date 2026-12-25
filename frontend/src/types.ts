@@ -36,6 +36,8 @@ export interface Shop {
   colissimo_fee: number;
   hand_delivery_zone: string;
   show_nutrition: boolean;
+  show_allergens?: boolean;
+  show_note_icons?: boolean;
   trial_days_left?: number;
 }
 

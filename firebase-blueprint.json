@@ -25,6 +25,8 @@
         "colissimoFee": { "type": "number", "description": "Colissimo shipping fee in EUR (0-100)" },
         "handDeliveryZone": { "type": "string", "description": "Free hand delivery zone description (e.g. IDF)", "maxLength": 120 },
         "showNutrition": { "type": "boolean", "description": "Optional nutrition display for pastry shops" },
+        "showAllergens": { "type": "boolean", "description": "Optional allergen display for pastry shops" },
+        "showNoteIcons": { "type": "boolean", "description": "Optional note icons next to olfactory pyramid notes" },
         "createdAt": { "type": "string", "description": "Firestore server timestamp" },
         "updatedAt": { "type": "string", "description": "Firestore server timestamp" }
       },

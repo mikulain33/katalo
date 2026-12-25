@@ -65,7 +65,7 @@ export function LandingPage() {
                 />
                 <div>
                   <div style={{ fontWeight: 700, fontSize: 15 }}>Atelier Sillage</div>
-                  <div style={{ fontSize: 12, color: "var(--muted)" }}>katalo/s/atelier-sillage · Mode Minimaliste</div>
+                  <div style={{ fontSize: 12, color: "var(--muted)" }}>katalo/s/atelier-sillage · Mode Éditorial</div>
                 </div>
               </div>
               <span className="lp-pill-green">En ligne</span>
